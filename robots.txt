@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://luoshift.coflhub.com/sitemap.xml

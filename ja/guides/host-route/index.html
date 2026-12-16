@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>特定の IPv4 ホストだけを有線 LAN に振り分ける · LuoShift</title><meta name="description" content="ホスト経路は全ポートに適用され、同じサーバーの Web と SSH は同じ経路を使います。">
+<meta property="og:title" content="特定の IPv4 ホストだけを有線 LAN に振り分ける"><meta property="og:description" content="ホスト経路は全ポートに適用され、同じサーバーの Web と SSH は同じ経路を使います。"><meta property="og:type" content="article">
+<meta property="og:image" content="https://luoshift.coflhub.com/assets/ja/share.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://luoshift.coflhub.com/ja/guides/host-route/"><meta property="og:url" content="https://luoshift.coflhub.com/ja/guides/host-route/"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","inLanguage":"ja","headline":"特定の IPv4 ホストだけを有線 LAN に振り分ける","description":"ホスト経路は全ポートに適用され、同じサーバーの Web と SSH は同じ経路を使います。","image":"https://luoshift.coflhub.com/assets/ja/share.jpg","url":"https://luoshift.coflhub.com/ja/guides/host-route/"}</script>
+<link rel="alternate" hreflang="zh-Hans" href="https://luoshift.coflhub.com/guides/host-route/">
+<link rel="alternate" hreflang="zh-Hant" href="https://luoshift.coflhub.com/zh-Hant/guides/host-route/">
+<link rel="alternate" hreflang="en" href="https://luoshift.coflhub.com/en/guides/host-route/">
+<link rel="alternate" hreflang="ja" href="https://luoshift.coflhub.com/ja/guides/host-route/">
+<link rel="alternate" hreflang="x-default" href="https://luoshift.coflhub.com/guides/host-route/">
+<link rel="icon" href="../../../assets/icon.png"><link rel="stylesheet" href="../../../assets/style.css"><link rel="stylesheet" href="../../../assets/guides.css">
+</head><body><a class="skip" href="#main">本文に移動</a><header><a class="brand" href="../../../ja/index.html"><img src="../../../assets/icon.png" width="40" height="40" alt="">LuoShift</a>
+<details class="languages picker"><summary>日本語 ▾</summary><div><a lang="zh-Hans" hreflang="zh-Hans" href="../../../guides/host-route/index.html">简体中文</a><a lang="zh-Hant" hreflang="zh-Hant" href="../../../zh-Hant/guides/host-route/index.html">繁體中文</a><a lang="en" hreflang="en" href="../../../en/guides/host-route/index.html">English</a><a lang="ja" hreflang="ja" href="../../../ja/guides/host-route/index.html">日本語</a></div></details></header>
+<main id="main"><a class="kicker" href="../../../ja/guides/index.html">← Mac のネットワークガイド</a>
+<h1>特定の IPv4 ホストだけを有線 LAN に振り分ける</h1><p class="lead">ホスト経路は全ポートに適用され、同じサーバーの Web と SSH は同じ経路を使います。</p>
+<ol><li>サービスごとに接続先を書き出します。同じ IP で別々の経路が必要な場合は、設定を止めて管理者に相談します。</li><li>「経路」に単一ホストの IPv4 と実際の有線ゲートウェイを指定します。ホスト欄には URL やポート、ネットワーク範囲を入力しません。</li><li>プレビューで対象を確認し、切り替え後に許可された各サービスを試します。ホスト名に複数のアドレスがある場合、別の IP にはこの経路が適用されません。</li></ol><p class="notice">許可されたネットワークのみでお使いください。リモート接続が切れても手元で復元できる状態で操作します。</p><h2>関連ガイド</h2>
+<a class="entry" href="../../../ja/guides/wifi-ethernet/index.html"><strong>Mac で Wi-Fi と社内の有線 LAN を併用する ↗</strong><p>LAN ケーブルを挿すとインターネットに接続できなくなる場合は、社内の接続先に個別の経路を設定します。</p></a><a class="entry" href="../../../ja/guides/connectivity/index.html"><strong>Mac で HTTP、HTTPS、SSH の接続を確認する ↗</strong><p>応答があっても、ログイン、権限、実際の経路は別に確認する必要があります。</p></a>
+</main><footer><a href="../../../ja/guides/index.html">ガイド</a><a href="../../../ja/index.html#availability">ダウンロードとソースコード →</a></footer></body></html>

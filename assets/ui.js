@@ -74,9 +74,14 @@ demo.addEventListener('keydown',e=>{
 const movie=get('#movie')
 if(movie?.showModal) {
   const video=movie.querySelector('video')
+  const heading=movie.querySelector('strong')
+  const original=heading.textContent
   for (const link of all('[data-play]')) link.addEventListener('click',e=>{
     if(!plainClick(e)) return
     e.preventDefault()
+    heading.textContent=link.dataset.heading||original
+    if(video.src!==link.href) video.src=link.href
+    video.currentTime=0
     movie.showModal()
     video.play().catch(()=>video.focus())
   })
@@ -92,3 +97,22 @@ matchBox.addEventListener('change',updateGuide)
 window.addEventListener('pageshow',updateGuide)
 updateGuide()
 matchBox.hidden=false
+
+const copyCommand=get('.brew-command button')
+if(copyCommand && navigator.clipboard?.writeText) {
+  const label=copyCommand.textContent
+  let reset
+  copyCommand.hidden=false
+  copyCommand.addEventListener('click',async()=>{
+    const code=get('.brew-command code')
+    try {
+      await navigator.clipboard.writeText(code.textContent)
+      copyCommand.textContent=copyCommand.dataset.done
+    } catch {
+      window.getSelection()?.selectAllChildren(code)
+      copyCommand.textContent=copyCommand.dataset.fallback
+    }
+    clearTimeout(reset)
+    reset=setTimeout(()=>copyCommand.textContent=label,3000)
+  })
+}

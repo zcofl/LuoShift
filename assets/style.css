@@ -189,3 +189,10 @@ video{display:block;max-width:100%;max-height:76vh;margin:auto}
   .release .actions{align-items:stretch;flex-direction:column}
 }
 @media(max-width:340px){.hero .actions{max-width:90%}}
+
+.brew{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;margin-top:38px;padding-top:28px;border-top:1px solid var(--line)}
+.brew p{font-size:15px;margin-top:7px}
+.brew-command{display:flex;gap:14px;align-items:center;justify-content:space-between;color:var(--aqua);padding:14px 18px;background:var(--night);border:1px solid var(--line);border-radius:12px}
+.brew-command code{font:14px/1.6 ui-monospace,monospace;user-select:all;overflow-wrap:anywhere}
+.brew-command button{color:var(--ink);font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:#102139;flex-shrink:0}
+@media(max-width:960px){.brew{grid-template-columns:100%;gap:16px}.brew-command{flex-wrap:wrap}}
