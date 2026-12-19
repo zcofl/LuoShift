@@ -117,6 +117,45 @@ class SessionRecoveryTests(unittest.TestCase):
                 self.assertNotIn("error", saved)
                 self.assertEqual(saved["networkBefore"], before)
 
+    def test_quit_retry_after_partial_route_cleanup(self):
+        first, second = "192.0.2.41", "192.0.2.42"
+        owner = {"managerPID": 1234}
+        original = self.session(**owner, routes={first: None, second: None})
+        live = {host: {"interface": "en14"} for host in (first, second)}
+        batches = []
+
+        def apply_batch(commands):
+            batches.append(commands)
+            for command in commands:
+                live.pop(command[-1])
+                if len(batches) == 1:
+                    raise engine.SceneError("interrupted after first route")
+
+        with patch("network_dns.sync"), patch.object(engine, "inspect", return_value=self.state), \
+                patch.object(engine, "exact_route", side_effect=live.get), \
+                patch.object(engine, "admin", side_effect=apply_batch), patch.object(engine, "switch_vpn") as vpn:
+            with self.assertRaisesRegex(engine.SceneError, "interrupted after first route"):
+                engine.dispatch("session-cleanup", owner, self.store)
+            failed = self.store.read(recovery.SESSION_FILE)
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["routes"], original["routes"])
+            self.assertEqual(set(live), {second})
+
+            engine.dispatch("session-cleanup", owner, self.store)
+            restored = self.store.read(recovery.SESSION_FILE)
+            self.assertEqual(restored["status"], "restored")
+            self.assertNotIn("error", restored)
+            self.assertFalse(live)
+
+            # A new route after successful cleanup belongs to someone else.
+            live[first] = {"interface": "en0"}
+            engine.dispatch("session-cleanup", owner, self.store)
+            self.assertEqual(live, {first: {"interface": "en0"}})
+            self.assertEqual(self.store.read(recovery.SESSION_FILE), restored)
+            delete = ["/sbin/route", "-n", "delete", "-host"]
+            self.assertEqual(batches, [[delete + [first], delete + [second]], [delete + [second]]])
+            vpn.assert_not_called()
+
     def test_quit_requires_session_owner(self):
         self.session(managerPID=1234)
         with patch("network_dns.sync") as dns:

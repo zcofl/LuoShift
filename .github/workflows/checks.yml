@@ -19,6 +19,7 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install "jsonschema==4.26.0"
       - run: python3 tests/check_contracts.py
+      - run: python3 -m unittest discover -s tests -p test_check_contracts.py
   windows:
     runs-on: windows-2025
     timeout-minutes: 25
@@ -42,5 +43,9 @@ jobs:
           persist-credentials: false
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo test --locked --manifest-path core/Cargo.toml
+      - name: Check offline quit and recovery scenarios
+        env:
+          PYTHONPATH: platforms/macos:tests/macos
+        run: python3 -B -m unittest -v -k test_quit_ test_session_recovery
       - run: zsh packaging/macos/build.sh
       - run: zsh packaging/macos/package.sh --local
