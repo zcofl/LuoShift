@@ -12,8 +12,11 @@ def read(relative):
     return json.loads((shared / relative).read_text(encoding="utf-8"))
 
 
-def validator(name):
+def validator(name, *, item=None):
     schema = read(f"schemas/{name}.schema.json")
+    if item is not None:
+        # The shared schema accepts either kind of array, but each file has a fixed role.
+        schema["items"] = {"$ref": f"#/$defs/{item}"}
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
@@ -49,10 +52,9 @@ def check_recovery_combinations(rows):
 
 
 def main():
-    cases = validator("decisions")
-    for name in ("probes", "recovery"):
+    for name, item in (("probes", "probe"), ("recovery", "recovery")):
         rows = read(f"fixtures/{name}.json")
-        cases.validate(rows)
+        validator("decisions", item=item).validate(rows)
         if name == "recovery":
             check_recovery_combinations(rows)
 
