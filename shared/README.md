@@ -6,4 +6,15 @@ The [decision schema](schemas/decisions.schema.json) describes the normalized in
 
 Keep platform-specific credential references and device identifiers in their original stores. These cases are deliberately portable and must not contain real endpoints, secrets or exported user profiles.
 
+## Check the examples
+
+From the repository root, use a Python 3.12 virtual environment to match the Linux `shared-contracts` job on pull requests. No native build or network changes are needed.
+
+```sh
+python3 -m pip install "jsonschema==4.26.0"
+python3 tests/check_contracts.py
+```
+
+The checker validates the fixtures and requires exactly one recovery row per input combination. If it reports a missing triple, compare the three flags in the error with [recovery.json](fixtures/recovery.json).
+
 The [profile schema](schemas/profile.schema.json) documents a common policy subset for contributor examples and contract tests. [Office](fixtures/profile.json) illustrates a managed tunnel alongside an observed client. An observed client only accepts keep. A managed action maps to 0 (keep), 1 (off) or 2 (on) at the Rust boundary. The aliases refer to platform bindings. Do not import this example as a native settings file or replace an existing configuration with it.
