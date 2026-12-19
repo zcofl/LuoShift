@@ -104,6 +104,17 @@ mod tests {
     }
 
     #[test]
+    fn plan_exports_reject_extreme_inputs() {
+        for invalid in [i32::MIN, i32::MAX] {
+            for (request, current) in [(invalid, 1), (2, invalid)] {
+                assert_eq!(luoshift_vpn_plan(request, current), -1);
+                assert_eq!(luoshift_tun_plan(request, current), -1);
+                assert_eq!(luoshift_switch_plan(request, current), -1);
+            }
+        }
+    }
+
+    #[test]
     fn dependency_precedence() {
         for (bits, expected) in [4, 3, 2, 2, 1, 1, 1, 1].into_iter().enumerate() {
             let b = bits as i32;
