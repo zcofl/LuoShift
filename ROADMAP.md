@@ -11,10 +11,10 @@
 | You have · 你可以提供 | First step · 现在可以做什么 |
 | --- | --- |
 | A real setup · 实际使用经验 | [Report one observation · 提交一次观察](https://github.com/zcofl/LuoShift/issues/new?template=compatibility.yml). Preview alone counts. Mark the rest untested. 只看过预览也有价值，其余步骤写未测。 |
-| Language skills · 语言能力 | [#3](https://github.com/zcofl/LuoShift/issues/3) Pick one of 简体中文、繁體中文、日本語. Compare closing, quitting and recovery with the Mac interface. 英文已合并，可任选一种语言校对。 |
-| Rust · Rust 开发 | [#2](https://github.com/zcofl/LuoShift/issues/2) Test extreme switch inputs. 用边界值测试共享策略，无需更改系统网络。 |
-| Python & CI · 自动化检查 | [#7](https://github.com/zcofl/LuoShift/issues/7) Run the shared contract checks on pull requests. 为共享用例添加 Linux 自动检查。 |
-| Writing · 技术写作 | [#8](https://github.com/zcofl/LuoShift/issues/8) Help people report a preview without applying a switch. 写一份只预览、不切换的反馈示例。 |
+| Language skills · 语言能力 | [#3](https://github.com/zcofl/LuoShift/issues/3) Pick 繁體中文 or 日本語 for the Mac quit and recovery guide. 英文和简体中文已合并，欢迎补充繁体中文或日文。 |
+| Python · Python 测试 | [#18](https://github.com/zcofl/LuoShift/issues/18) Test a missing row and a conflicting duplicate in memory. 用内存中的样例验证漏行和输入冲突，不改动原文件。 |
+| Mac recovery · Mac 恢复 | [#19](https://github.com/zcofl/LuoShift/issues/19) Discard a preview with pending changes and check the previous undo record. 模拟取消有改动的预览，核对之前的撤销记录。 |
+| Network diagnostics · 线路诊断 | [Review a sample preview](https://github.com/zcofl/LuoShift/discussions/6#discussioncomment-20542625). Would you proceed if a browser proxy makes the path uncertain? 浏览器走代理时，哪些信息能帮你决定是否切换？ |
 | A recurring problem · 反复出现的困扰 | [Discuss the workflow · 讨论场景](https://github.com/zcofl/LuoShift/discussions/6). What were you doing, what did you expect and how did you recover? 说明目标、预期和恢复方式即可。 |
 
 Check recent comments before starting. Comment with the part you want to work on. Small fixes can go straight to a PR. Discuss changes to privileges, stored settings, recovery or public interfaces first. Reports in English, 简体中文, 繁體中文 and 日本語 are welcome.
@@ -54,6 +54,12 @@ Profile suggestions, subnet routes and portable profiles need concrete use cases
 
 - [#4](https://github.com/zcofl/LuoShift/pull/4) English guide to closing, quitting and restoring on Mac · Mac 退出与恢复英文说明。
 - [#5](https://github.com/zcofl/LuoShift/pull/5) Coverage of all eight recovery input combinations · 恢复用例组合完整性检查。
+- [#12](https://github.com/zcofl/LuoShift/pull/12) Bilingual example of reporting a preview without switching · 仅预览的中英文反馈示例。
+- [#13](https://github.com/zcofl/LuoShift/pull/13) Linux checks for shared JSON examples · 共享样例自动校验。
+- [#14](https://github.com/zcofl/LuoShift/pull/14) Extreme inputs for all three switch plan exports · 三个切换接口的整数边界测试。
+- [#15](https://github.com/zcofl/LuoShift/pull/15) Simplified Chinese Mac quit and recovery guide · Mac 退出与恢复简体中文说明。
+- [#16](https://github.com/zcofl/LuoShift/pull/16) Reject swapped probe and recovery examples · 识别误放的探测与恢复样例。
+- [#17](https://github.com/zcofl/LuoShift/pull/17) Offline checks for interrupted quit cleanup and retries · 退出清理中断与重试的离线回归测试。
 
 ## Decisions and releases · 决策与发布
 
