@@ -12,7 +12,17 @@ Use “Refs #number” for partial work. Close a shared issue only when all item
 
 ## Report a compatibility issue
 
-Search [existing issues](https://github.com/zcofl/LuoShift/issues) first. For vulnerabilities use [private reporting](SECURITY.md). Use the [issue forms](https://github.com/zcofl/LuoShift/issues/new/choose) for bugs, compatibility results and feature ideas. Share only what you observed. A useful example is “Mac on Wi-Fi and Ethernet, VPN connected, Keep selected. Preview showed no VPN change. Switch and quit untested.”
+Search [existing issues](https://github.com/zcofl/LuoShift/issues) first. For vulnerabilities use [private reporting](SECURITY.md). Use the [issue forms](https://github.com/zcofl/LuoShift/issues/new/choose) for bugs, compatibility results and feature ideas. Share only what you observed.
+
+**Preview-only example · 仅预览示例** ([compatibility form · 兼容性反馈表](https://github.com/zcofl/LuoShift/issues/new?template=compatibility.yml))
+
+| Field · 字段 | English | 简体中文 |
+| --- | --- | --- |
+| Environment · 环境 | macOS X.Y, Apple silicon, LuoShift X.Y.Z, ExampleVPN X.Y (fictional) | macOS X.Y，Apple 芯片，络枢 X.Y.Z，ExampleVPN X.Y（虚构客户端） |
+| Mode · 使用方式 | Keep an existing VPN | 保持已连接的 VPN |
+| Observations · 观察结果 | Wi-Fi and Ethernet. The VPN was already connected. I selected Keep and expected no VPN change. The preview showed no change, so I cancelled before switching. Switch, VPN control, service access, quit and recovery are untested. | 同时使用 Wi-Fi 和以太网。VPN 已连接，我选择了保持连接，预期 VPN 不变。预览符合预期，我在切换前取消了操作。实际切换、VPN 控制、服务访问、退出和恢复均未测试。 |
+
+For your own report, include the following details where applicable:
 
 - What did you want the profile to do?
 - OS version, CPU architecture, app version, official or local build
