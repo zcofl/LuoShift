@@ -12,7 +12,7 @@
 | --- | --- |
 | A real setup · 实际使用经验 | [Report one observation · 提交一次观察](https://github.com/zcofl/LuoShift/issues/new?template=compatibility.yml). Preview alone counts. Mark the rest untested. 只看过预览也有价值，其余步骤写未测。 |
 | Language skills · 语言能力 | [#3](https://github.com/zcofl/LuoShift/issues/3) Pick 繁體中文 or 日本語 for the Mac quit and recovery guide. 英文和简体中文已合并，欢迎补充繁体中文或日文。 |
-| Python · Python 测试 | [#18](https://github.com/zcofl/LuoShift/issues/18) Test a missing row and a conflicting duplicate in memory. 用内存中的样例验证漏行和输入冲突，不改动原文件。 |
+| Offline tests · 离线测试 | [Open recovery tasks](https://github.com/zcofl/LuoShift/issues?q=is%3Aissue+is%3Aopen+label%3Arecovery) · Check the comments before choosing a case. 先看认领留言，再选一个尚未覆盖的场景。 |
 | Mac recovery · Mac 恢复 | [#19](https://github.com/zcofl/LuoShift/issues/19) Discard a preview with pending changes and check the previous undo record. 模拟取消有改动的预览，核对之前的撤销记录。 |
 | Network diagnostics · 线路诊断 | [Review a sample preview](https://github.com/zcofl/LuoShift/discussions/6#discussioncomment-20542625). Would you proceed if a browser proxy makes the path uncertain? 浏览器走代理时，哪些信息能帮你决定是否切换？ |
 | A recurring problem · 反复出现的困扰 | [Discuss the workflow · 讨论场景](https://github.com/zcofl/LuoShift/discussions/6). What were you doing, what did you expect and how did you recover? 说明目标、预期和恢复方式即可。 |
@@ -40,6 +40,21 @@ Pick one small task above, or help review one of the outcomes below. 按兴趣�
 | First office profile · 第一次配置工位 | With a fictional host and gateway, a new user can explain what will change and cancel without writes. 用虚构目标和网关完成预览，能说清将改什么，取消后无写入。 |
 | Compatibility evidence · 兼容性证据 | Record observation, control, service check and recovery separately for a specific version. 识别、控制、服务检测和恢复分别记录，未知就写未测。 |
 
+### Mac recovery evidence · Mac 恢复验收进度
+
+[Tracking issue #9](https://github.com/zcofl/LuoShift/issues/9) stays open for hardware and UI checks. These tests use a temporary store and simulated replies. They do not change a live network.
+
+| Scenario · 场景 | Verified offline · 已离线验证 | Still open · 待验证 |
+| --- | --- | --- |
+| Quit interrupted · 退出清理中断 | [#17](https://github.com/zcofl/LuoShift/pull/17) Retry removes the remaining route. 重试清理剩余路由。 | Process termination and standalone recovery · 实际进程中断与独立恢复工具 |
+| Authorization declined · 取消或拒绝授权 | [#22](https://github.com/zcofl/LuoShift/pull/22) Saved edits and the recovery snapshot survive. 保留已保存的编辑与恢复快照。 | System dialog and unsaved edits · 真实弹窗与未保存的编辑 |
+
+Run the [quit tests](tests/macos/test_session_recovery.py) from the repository root on macOS. 在项目根目录执行退出测试。
+
+```sh
+PYTHONPATH=platforms/macos:tests/macos python3 -B -m unittest -v -k test_quit_ test_session_recovery
+```
+
 ## Next · 下一步
 
 - **Explain a destination · 解释访问路径。** Distinguish DNS answers, OS route selection and actual service reachability. Flag unknown proxy or tunnel paths. 分开展示解析、系统选路和服务可用性。代理或隧道后的实际路径无法确定时明确说明。
@@ -60,6 +75,8 @@ Profile suggestions, subnet routes and portable profiles need concrete use cases
 - [#15](https://github.com/zcofl/LuoShift/pull/15) Simplified Chinese Mac quit and recovery guide · Mac 退出与恢复简体中文说明。
 - [#16](https://github.com/zcofl/LuoShift/pull/16) Reject swapped probe and recovery examples · 识别误放的探测与恢复样例。
 - [#17](https://github.com/zcofl/LuoShift/pull/17) Offline checks for interrupted quit cleanup and retries · 退出清理中断与重试的离线回归测试。
+- [#21](https://github.com/zcofl/LuoShift/pull/21) Missing and conflicting recovery input tests · 恢复样例缺失与冲突测试。
+- [#22](https://github.com/zcofl/LuoShift/pull/22) Quit after authorization is declined · 退出时取消或拒绝授权的回归测试。
 
 ## Decisions and releases · 决策与发布
 
