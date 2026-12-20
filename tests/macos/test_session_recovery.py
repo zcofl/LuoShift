@@ -1,5 +1,6 @@
 import copy
 import base64
+import io
 import plistlib
 import json
 import subprocess
@@ -155,6 +156,38 @@ class SessionRecoveryTests(unittest.TestCase):
             delete = ["/sbin/route", "-n", "delete", "-host"]
             self.assertEqual(batches, [[delete + [first], delete + [second]], [delete + [second]]])
             vpn.assert_not_called()
+
+    def test_quit_denied_authorization_keeps_edits_and_pending_cleanup(self):
+        current = copy.deepcopy(self.state)
+        current["services"].reverse()
+        edits = [{"name": "Edited office profile"}]
+        self.store.write("profiles.json", edits)
+        for status, reason in (("cancelled", engine.AdminBridge.CANCELLED),
+                               ("rejected", engine.AdminBridge.DENIED)):
+            with self.subTest(status=status):
+                original = self.session(managerPID=1234)
+                token = "a" * 32
+                reply = json.dumps({"admin": token + ".1", "status": status}) + "\n"
+                requests = io.BytesIO()
+                bridge = engine.AdminBridge(token, io.BytesIO(reply.encode()), requests)
+                with patch.object(engine, "ADMIN_BRIDGE", bridge), patch("network_dns.sync"), \
+                        patch.object(engine, "operation_process_identity", return_value={}), \
+                        patch.object(engine, "inspect", return_value=current), \
+                        patch.object(engine, "switch_vpn") as vpn, \
+                        patch.object(subprocess, "run", side_effect=AssertionError("unexpected command")) as run:
+                    with self.assertRaises(engine.SceneError) as caught:
+                        engine.dispatch("session-cleanup", {"managerPID": 1234}, self.store)
+                    vpn.assert_not_called()
+                    run.assert_not_called()
+                self.assertIn(reason, str(caught.exception))
+                self.assertEqual(json.loads(requests.getvalue())["commands"],
+                                 [["/usr/sbin/networksetup", "-ordernetworkservices", "Wi-Fi", "USB LAN"]])
+                saved = self.store.read(recovery.SESSION_FILE)
+                self.assertEqual(saved["status"], "failed")
+                self.assertIn(reason, saved["error"])
+                self.assertEqual(saved["networkBefore"], original["networkBefore"])
+                self.assertEqual(self.store.read("profiles.json"), edits)
+                self.assertIsNone(self.store.read("operation.json"))
 
     def test_quit_requires_session_owner(self):
         self.session(managerPID=1234)
