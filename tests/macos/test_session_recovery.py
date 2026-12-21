@@ -4,6 +4,7 @@ import io
 import plistlib
 import json
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 import unittest
@@ -505,6 +506,25 @@ class SessionRecoveryTests(unittest.TestCase):
             self.assertFalse(recovery.restore_abandoned(engine, self.store, "test-session"))
         locked.assert_not_called()
         restore.assert_not_called()
+        self.assertEqual(self.store.read(recovery.SESSION_FILE), previous)
+
+    def test_quit_watchdog_yields_to_manual_recovery_during_lock_acquisition(self):
+        previous = self.session(status="failed")
+        locked = self.store.locked
+        marker = {"status": "requested"}
+
+        @contextmanager
+        def request_before_lock():
+            # The watchdog has checked for a request but does not hold the lock yet.
+            self.store.write("recovery-request.json", marker)
+            with locked():
+                yield
+
+        with patch.object(self.store, "locked", request_before_lock), \
+                patch.object(recovery, "abandoned", return_value=True), patch.object(recovery, "restore") as restore:
+            self.assertFalse(recovery.restore_abandoned(engine, self.store, previous["id"]))
+        restore.assert_not_called()
+        self.assertEqual(self.store.read("recovery-request.json"), marker)
         self.assertEqual(self.store.read(recovery.SESSION_FILE), previous)
 
     def test_watchdog_preserves_guard_until_explicit_recovery_is_complete(self):
