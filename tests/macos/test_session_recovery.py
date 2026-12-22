@@ -213,6 +213,47 @@ class SessionRecoveryTests(unittest.TestCase):
                 retry.assert_not_called()
             vpn.assert_not_called()
 
+    def test_quit_failed_cleanup_hands_off_to_explicit_recovery(self):
+        original = self.session(managerPID=1234)
+        with patch("network_dns.sync", side_effect=RuntimeError("DNS busy")), \
+                patch.object(engine, "admin") as admin, patch.object(engine, "switch_vpn") as vpn, \
+                patch.object(engine, "inspect") as inspect:
+            with self.assertRaisesRegex(engine.SceneError, "DNS busy"):
+                engine.dispatch("session-cleanup", {"managerPID": 1234}, self.store)
+            failed = self.store.read(recovery.SESSION_FILE)
+            self.assertEqual(failed["status"], "failed")
+
+            # Reopen the journal through the standalone tool's command interface.
+            store = engine.Store(self.temporary.name)
+            request = {"emergency": True, "mode": "baseline"}
+            self.assertTrue(engine.dispatch("recovery-status", {}, store)["baseline"]["available"])
+            self.assertFalse(engine.dispatch("recovery-restore", request, store)["restored"])
+            with self.assertRaises(engine.SceneError):
+                engine.dispatch("recovery-resume", {}, store)
+            self.assertEqual(store.read(recovery.SESSION_FILE), failed)
+            pending = engine.dispatch("recovery-status", {}, store)
+            self.assertTrue(pending["maintenancePaused"])
+            self.assertEqual(pending["recoveryRequest"]["status"], "failed")
+            inspect.assert_not_called()
+            admin.assert_not_called()
+            vpn.assert_not_called()
+
+        with patch("network_dns.sync"), patch.object(engine, "inspect", return_value=self.state), \
+                patch.object(engine, "switch_vpn"), patch.object(engine, "system_commands", return_value=[]), \
+                patch.object(engine, "admin"), patch.object(engine, "verify", return_value=self.state):
+            self.assertTrue(engine.dispatch("recovery-restore", request, store)["restored"])
+        restored = store.read(recovery.SESSION_FILE)
+        self.assertEqual(restored["status"], "restored")
+        self.assertEqual(restored["networkBefore"], original["networkBefore"])
+        self.assertNotIn("error", restored)
+        complete = engine.dispatch("recovery-status", {}, store)
+        self.assertTrue(complete["maintenancePaused"])
+        self.assertEqual(complete["recoveryRequest"]["status"], "complete")
+        self.assertEqual(complete["recoveryResult"]["requestID"], complete["recoveryRequest"]["id"])
+        self.assertNotEqual(complete["recoveryRequest"]["id"], pending["recoveryRequest"]["id"])
+        engine.dispatch("recovery-resume", {}, store)
+        self.assertFalse(engine.dispatch("recovery-status", {}, store)["maintenancePaused"])
+
     def test_manual_restore_only_switches_explicitly_managed_vpns(self):
         self.session(managedVPNs=[COMPANY])
         with patch.object(engine, "inspect", return_value=self.state), patch.object(engine, "switch_vpn") as vpn, \
