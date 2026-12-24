@@ -48,12 +48,26 @@ Pick one small task above, or help review one of the outcomes below. 按兴趣�
 | --- | --- | --- |
 | Quit interrupted · 退出清理中断 | [#17](https://github.com/zcofl/LuoShift/pull/17) Retry removes the remaining route. 重试清理剩余路由。 | Process termination and standalone recovery · 实际进程中断与独立恢复工具 |
 | Authorization declined · 取消或拒绝授权 | [#22](https://github.com/zcofl/LuoShift/pull/22) Saved edits and the recovery snapshot survive. 保留已保存的编辑与恢复快照。 | System dialog and unsaved edits · 真实弹窗与未保存的编辑 |
+| Manual recovery requested · 用户发起恢复 | [#24](https://github.com/zcofl/LuoShift/pull/24) The watchdog yields if a request arrives just before it takes the lock. 后台获得操作锁前收到手动恢复请求，会让出操作权。 | Two running processes · 两个实际进程同时运行 |
+| DNS cleanup failed · DNS 清理失败 | [#25](https://github.com/zcofl/LuoShift/pull/25) The recovery command reopens the journal. A failed retry blocks resume. A successful retry still waits for explicit resume. 恢复命令能重新读取记录。重试失败时无法恢复管理，成功后仍需手动恢复管理。 | Standalone app launch and prompts · 独立工具启动与系统弹窗 |
 
 Run the [quit tests](tests/macos/test_session_recovery.py) from the repository root on macOS. 在项目根目录执行退出测试。
 
 ```sh
 PYTHONPATH=platforms/macos:tests/macos python3 -B -m unittest -v -k test_quit_ test_session_recovery
 ```
+
+#### What to report from a Mac · 真机反馈
+
+If you already saw one of these cases, [reply on #9](https://github.com/zcofl/LuoShift/issues/9) with one observation per setup. Use the [Mac guide](apps/macos/README.md) to identify the action. Closing the window leaves the app running. Quit keeps the current VPN, while an explicit restore may prompt for sign-in. Mark anything you did not observe as untested.
+
+如果遇到过上述情况，可在 #9 按环境分别留言。关窗后应用仍在运行，正常退出会保留当前 VPN，主动恢复则可能要求登录。只写亲眼看到的结果，其余填未测。
+
+- macOS version, LuoShift build, Apple silicon or Intel. Note Rosetta if used. 系统版本、应用版本、芯片及是否使用 Rosetta。
+- Action and expected result. What actually happened to the VPN, pending cleanup and any unsaved edits? 操作和预期，以及 VPN、待清理状态和未保存编辑的实际变化。
+- Did the standalone tool open? Was a system prompt shown? Could you resume management? 独立工具能否打开、是否出现系统弹窗、能否恢复管理。
+
+Do not interrupt a live connection to reproduce a failure. Leave out addresses, profiles, logs and screenshots. 请勿为复现而中断正在使用的网络。不要附地址、配置、日志或截图。
 
 ## Next · 下一步
 
