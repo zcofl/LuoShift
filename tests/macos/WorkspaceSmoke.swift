@@ -88,6 +88,31 @@ private func verifyApproval() {
   precondition(fixture.reuse && model.reuseAuthorization)
 }
 
+private func verifyEscape(_ model: Model, response: Response) {
+  // Send Escape to the actual sheet in this test window only.
+  let window = NSWindow(contentViewController: NSHostingController(rootView: MainView(model: model)))
+  window.isReleasedWhenClosed = false
+  window.setFrameOrigin(NSPoint(x: -5000, y: -5000))
+  window.makeKeyAndOrderFront(nil)
+  defer { window.close() }
+  let draft = model.profiles
+  model.presentPlan(response, for: draft[0])
+  precondition(model.switchPreview?.hasNoVPNActions == true)
+  let openLimit = Date().addingTimeInterval(3)
+  while window.attachedSheet == nil && Date() < openLimit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+  guard let sheet = window.attachedSheet else { fatalError("Preview did not open") }
+  let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+    windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+    isARepeat: false, keyCode: 53)!
+  sheet.sendEvent(escape)
+  let closeLimit = Date().addingTimeInterval(3)
+  while window.attachedSheet != nil && Date() < closeLimit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+  precondition(window.attachedSheet == nil && model.canPreview && model.profiles == draft && !model.busy)
+  precondition(model.status == L("已取消切换，未应用任何变更"))
+  precondition(model.canRestoreLast && model.recovery?.scene == "上次切换")
+  precondition(model.state?.vpns.first?.status == "Connected")
+}
+
 func verifyAndRender() throws {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
@@ -188,15 +213,34 @@ func verifyAndRender() throws {
     model.section = section
     try snapshot(MainView(model: model), "compact-\(section)", 842, 550, dark: true)
   }
-  model.plan = ["连接工作 VPN", "设置有线专网路由（所有端口）\n192.0.2.10 → 192.0.2.1"]
-  model.presentPlan(Response(ok: true, changes: model.plan, needsAdmin: true, planToken: "fixture"), for: model.profiles[0])
-  precondition(model.showingPlan && model.plannedProfile?.name == "办公网络")
-  try snapshot(PlanView(model: model), "plan", 586, 435)
+  let wiredChange = "设置有线专网路由（所有端口）\n192.0.2.10 → 192.0.2.1"
+  let changes = ["连接工作 VPN", wiredChange]
+  let response = Response(ok: true, changes: changes, needsAdmin: true, planToken: "fixture")
+  model.presentPlan(response, for: model.profiles[0])
+  let first = model.switchPreview!
+  precondition(first.profile.name == "办公网络" && !first.hasNoVPNActions)
+  try snapshot(PlanView(model: model, preview: first), "plan", 586, 435)
+  let draft = model.profiles
+  model.recovery = Recovery(status: "applied", scene: "上次切换")
+  model.dismissPlan()
+  precondition(model.switchPreview == nil && model.canPreview && !model.busy)
+  precondition(model.status == L("已取消切换，未应用任何变更") && model.profiles == draft && model.dirty)
+  precondition(model.canRestoreLast && model.recovery?.scene == "上次切换" && model.probes.count == 1)
+  model.presentPlan(Response(ok: true, changes: changes, planToken: "new"), for: model.profiles[0])
+  let second = model.switchPreview!
+  model.applyPlanned(first)
+  precondition(!model.busy && model.switchPreview?.id == second.id)
   model.profiles[0].name = "编辑后的场景"
-  model.applyPlanned()
+  model.applyPlanned(second)
   precondition(!model.busy && !model.showingPlan && model.error != nil)
   model.profiles[0].name = "办公网络"
   model.error = nil
+  model.profiles[0].vpns["office"] = "keep"
+  let keepVPN = Response(ok: true, changes: [wiredChange], needsAdmin: true, planToken: "route",
+                         target: .init(managedVPNs: []))
+  verifyEscape(model, response: keepVPN)
+  model.profiles = draft
+  model.recovery = nil
   model.status = "1 项证书待核验"
   model.probes = [Probe(name: "工作台", url: "https://example.org", reachable: true, interface: "en0", gateway: "", detail: "收到 TLS 证书，证书验证未通过。", status: "certificate")]
   try snapshot(MainView(model: model), "certificate", 842, 550)
@@ -306,8 +350,12 @@ func verifyAndRender() throws {
       m.section = section
       try snapshot(MainView(model: m), path + "/compact-\(section)", 842, 550, dark: true)
     }
-    m.presentPlan(Response(ok: true, changes: [L("连接工作 VPN"), L("设置有线专网路由（所有端口）")+"\n192.0.2.10 → 192.0.2.1"], needsAdmin: true, planToken: "fixture"), for: m.profiles[0])
-    try snapshot(PlanView(model: m), path + "/plan", 586, 435)
+    let route = L("设置有线专网路由（所有端口）")+"\n192.0.2.10 → 192.0.2.1"
+    m.presentPlan(Response(ok: true, changes: [L("连接工作 VPN"), route], needsAdmin: true, planToken: "fixture",
+                           target: .init(managedVPNs: ["office"])), for: m.profiles[0])
+    let managed = m.switchPreview!
+    precondition(!managed.hasNoVPNActions)
+    try snapshot(PlanView(model: m, preview: managed), path + "/plan", 586, 435)
     let approvalPath = "authorization/" + language.rawValue
     try FileManager.default.createDirectory(at: assets.appendingPathComponent(approvalPath), withIntermediateDirectories: true)
     let modes: [(NetworkApprovalState, String)] = [
@@ -320,9 +368,27 @@ func verifyAndRender() throws {
       try snapshot(NetworkApprovalView(model: m).background(Color(nsColor: .windowBackgroundColor)),
                    approvalPath + "/" + name, 550, 490, dark: status == .awaitingApproval)
     }
-    try snapshot(PlanView(model: m), approvalPath + "/plan-active", 586, 435)
+    try snapshot(PlanView(model: m, preview: managed), approvalPath + "/plan-active", 586, 435)
+    m.dismissPlan()
     precondition(approval.registrations == 0 && approval.removals == 0)
     precondition(m.profiles == m.savedProfiles)
+    m.profiles[0].vpns["office"] = "keep"
+    m.state?.vpns[0].status = "Connected"
+    var keep = try JSONDecoder().decode(Response.self, from: Data(
+      #"{"ok":true,"target":{"vpns":{"office":true},"managedVPNs":[]},"needsAdmin":true,"planToken":"fixture"}"#.utf8))
+    keep.changes = [L("Wi-Fi 优先") + "\nWi-Fi → Ethernet", route]
+    m.presentPlan(keep, for: m.profiles[0])
+    precondition(m.switchPreview!.hasNoVPNActions)
+    try snapshot(PlanView(model: m, preview: m.switchPreview!), path + "/plan-keep", 586, 435, dark: true)
+    m.status = L("独立恢复工具已接管，网络操作与维护已暂停。")
+    m.dismissPlan()
+    precondition(m.status == L("独立恢复工具已接管，网络操作与维护已暂停。"))
+    m.presentPlan(Response(ok: true, changes: []), for: m.profiles[0])
+    try snapshot(PlanView(model: m, preview: m.switchPreview!), path + "/plan-matched", 586, 230)
+    m.dismissPlan()
+    precondition(m.status == L("当前设置已符合场景") && m.canPreview)
+    m.profiles = m.savedProfiles
+    m.state?.vpns[0].status = "Disconnected"
     m.clientSettings.provider = "clash"
     try snapshot(ClientSettingsView(model: m, settings: m.clientSettings), path + "/proxy-client", 570, 600)
     let tool = RecoveryModel()
@@ -354,7 +420,6 @@ func verifyAndRender() throws {
     example.state?.vpns = [VPNService(id: "00000000-0000-0000-0000-000000000002", name: L("工作 VPN"), status: "Disconnected")]
     try snapshot(MainView(model: example), path + "/vpn-rebind", 842, 550, dark: true)
     if language == .english {
-      m.showingPlan = false
       m.section = .checks
       m.profiles[0].name = "Office {0} 100%"
       let unsaved = m.profiles
@@ -386,6 +451,6 @@ func verifyAndRender() throws {
   precondition(outcome == true && !quitting.busy && !quitting.refreshing)
   precondition(cleaned["status"] as? String == "restored" && cleaned["cleanupRequestedAt"] != nil)
   let count = FileManager.default.enumerator(atPath: assets.path)!.allObjects.compactMap { $0 as? String }.filter { $0.hasSuffix(".png") }.count
-  precondition(count >= 84)
-  print("PASS isolated quit cleanup, drafts, VPN bindings, approval lifecycle, validation, save/reload and \(count) native UI snapshots in four languages")
+  precondition(count >= 92)
+  print("PASS preview cancellation and Escape, isolated quit cleanup, drafts, VPN bindings, approval lifecycle, validation, save/reload and \(count) native UI snapshots in four languages")
 }

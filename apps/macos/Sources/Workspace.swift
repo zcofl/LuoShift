@@ -126,9 +126,11 @@ struct MainView: View {
     .frame(minWidth: 842, minHeight: 550)
     .disabled(model.terminating)
     .onChange(of: model.recoveryPaused) { paused in
-      if paused { model.showingPlan = false; model.probes = [] }
+      if paused { model.dismissPlan(); model.probes = [] }
     }
-    .sheet(isPresented: $model.showingPlan) { PlanView(model: model) }
+    .sheet(item: Binding(get: { model.switchPreview }, set: { if $0 == nil { model.dismissPlan() } })) {
+      PlanView(model: model, preview: $0)
+    }
     .sheet(isPresented: $model.showingNetworkApproval) { NetworkApprovalView(model: model) }
     .sheet(isPresented: $model.showingClientSettings) {
       ClientSettingsView(model: model, settings: model.clientSettings)
@@ -317,38 +319,51 @@ struct MainView: View {
 
 struct PlanView: View {
   @ObservedObject var model: Model
+  let preview: SwitchPreview
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      let targetName = model.plannedProfile?.name ?? ""
-      Label(L("切换到“{0}”", targetName), systemImage: "arrow.triangle.2.circlepath")
+    let noChanges = preview.changes.isEmpty
+    VStack(alignment: .leading, spacing: 14) {
+      Label(noChanges ? preview.profile.name : L("切换到“{0}”", preview.profile.name),
+            systemImage: noChanges ? "checkmark.circle" : "arrow.triangle.2.circlepath")
         .font(.title2.bold()).lineLimit(2)
-      Text(model.plan.isEmpty ? L("当前网络已符合该场景，无需再次应用。") : L("请核对以下变更。切换可能中断 VPN、下载或远程会话。"))
-        .foregroundStyle(.secondary)
+      Text(noChanges ? L("当前网络已符合该场景，无需再次应用。") : L("请核对以下变更。切换可能中断 VPN、下载或远程会话。"))
+        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
-          ForEach(model.plan.indices, id: \.self) { index in
+        VStack(alignment: .leading, spacing: 12) {
+          if let notice = preview.notice, !notice.isEmpty {
+            Label(notice, systemImage: "info.circle").fixedSize(horizontal: false, vertical: true)
+          }
+          ForEach(preview.changes.indices, id: \.self) { index in
             HStack(alignment: .firstTextBaseline, spacing: 14) {
               Text("\(index + 1)").monospacedDigit().foregroundStyle(.secondary)
-              Text(model.plan[index]).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+              Text(preview.changes[index]).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             Divider()
           }
+          if !noChanges && preview.hasNoVPNActions {
+            Label(L("本次不会主动连接或断开 VPN。"), systemImage: "lock.shield")
+          }
         }.frame(maxWidth: .infinity, alignment: .leading)
       }
-      if let notice = model.planNotice, !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
-      if model.needsAdmin { NetworkApprovalHint(model: model) }
-      if let scene = model.plannedProfile, !model.savedProfiles.contains(scene) {
-        Text(L("应用本次草稿不会自动保存场景。")).foregroundStyle(.secondary)
+      if !noChanges {
+        if preview.needsAdmin { NetworkApprovalHint(model: model) }
+        VStack(alignment: .leading, spacing: 4) {
+          if !model.savedProfiles.contains(preview.profile) {
+            Text(L("应用本次草稿不会自动保存场景。"))
+          }
+          Text(L("取消不会更改网络。切换后可用“{0}”→“{1}”撤销。", L("网络恢复"), L("恢复上次设置…")))
+        }.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
-        Button(model.plan.isEmpty ? L("完成") : L("取消")) { model.showingPlan = false }.keyboardShortcut(.cancelAction)
+        Button(noChanges ? L("完成") : L("取消"), action: model.dismissPlan).keyboardShortcut(.cancelAction)
         Spacer()
-        if !model.plan.isEmpty {
-          Button(L("确认切换"), action: model.applyPlanned).buttonStyle(.borderedProminent)
+        if !noChanges {
+          Button(L("确认切换")) { model.applyPlanned(preview) }.buttonStyle(.borderedProminent)
             .disabled(!model.networkReady || model.editingBlocked || model.routingBusy)
         }
       }.controlSize(.large)
-    }.padding(24).frame(width: 586, height: 435).background(Color(nsColor: .windowBackgroundColor))
+    }.padding(24).frame(width: 586, height: noChanges ? 230 : 435).background(Color(nsColor: .windowBackgroundColor))
   }
 }
 
