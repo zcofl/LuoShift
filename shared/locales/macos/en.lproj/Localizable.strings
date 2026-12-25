@@ -98,8 +98,10 @@
 "切换到“{0}”" = "Switch to “{0}”";
 "当前网络已符合该场景，无需再次应用。" = "Your network already matches this profile. No changes are needed.";
 "请核对以下变更。切换可能中断 VPN、下载或远程会话。" = "Review these changes. Switching may interrupt your VPN, downloads or remote sessions.";
+"本次不会主动连接或断开 VPN。" = "LuoShift won’t connect or disconnect any VPNs.";
 "本次变更需要管理员授权。" = "These changes require administrator approval.";
 "应用本次草稿不会自动保存场景。" = "Applying this draft won’t save the profile.";
+"取消不会更改网络。切换后可用“{0}”→“{1}”撤销。" = "Cancel leaves your network as it is. To undo a switch, choose {0} → {1}";
 "确认切换" = "Switch";
 "已暂停管理" = "Management paused";
 "等待恢复" = "Recovery pending";
@@ -169,6 +171,7 @@
 "正在核对网络与切换计划…" = "Checking the network and proposed changes…";
 "当前设置已符合场景" = "Network already matches this profile";
 "请确认本次变更" = "Confirm these changes";
+"已取消切换，未应用任何变更" = "Switch canceled. No changes applied.";
 "场景或运行状态已更新，请重新预览。" = "The profile or network has changed. Review it again.";
 "正在切换到“{0}”…如需认证，请在 VPN 客户端登录。" = "Switching to “{0}”… Sign in to your VPN client if prompted.";
 "正在恢复上次切换前的网络设置…" = "Restoring the settings from before the last switch…";

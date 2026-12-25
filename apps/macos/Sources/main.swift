@@ -91,6 +91,10 @@ struct Probe: Decodable, Identifiable {
 }
 
 struct Response: Decodable {
+  struct PlanTarget: Decodable {
+    let managedVPNs: [String]?
+  }
+
   var ok: Bool
   var error: String?
   var errorCode: String?
@@ -103,6 +107,7 @@ struct Response: Decodable {
   var changes: [String]?
   var needsAdmin: Bool?
   var planToken: String?
+  var target: PlanTarget?
   var recovery: Recovery?
   var probes: [Probe]?
   var observedVPNs: [VPNService]?
@@ -113,6 +118,26 @@ struct Response: Decodable {
   var profilesMissing: Bool?
   var profilesRevision: String?
   var clientSettingsError: String?
+}
+
+struct SwitchPreview: Identifiable {
+  let id = UUID()
+  let profile: Profile
+  let changes: [String]
+  let notice: String?
+  let needsAdmin: Bool
+  fileprivate let token: String?
+  let hasNoVPNActions: Bool
+
+  init(_ response: Response, for profile: Profile) {
+    self.profile = profile
+    changes = response.changes ?? []
+    notice = response.notice
+    needsAdmin = response.needsAdmin == true
+    token = response.planToken
+    // Only the engine knows which VPN actions survived preset resolution.
+    hasNoVPNActions = response.target?.managedVPNs?.isEmpty == true
+  }
 }
 
 struct ClientSettings: Codable {
@@ -154,9 +179,8 @@ final class Model: ObservableObject {
   @Published var restoringLast = false
   @Published var loadingProfiles = false
   @Published var routingBusy = false
-  @Published var plan: [String] = []
-  @Published var planNotice: String?
-  @Published var needsAdmin = false
+  @Published private(set) var switchPreview: SwitchPreview?
+  var showingPlan: Bool { switchPreview != nil }
   @Published var showingNetworkApproval = false
   @Published var changingApproval = false
   @Published var reuseAuthorization = false
@@ -164,7 +188,6 @@ final class Model: ObservableObject {
   @Published var approvalIssue: String?
   var approvalControls = NetworkApprovalControls.system
   @Published var firstRun = false
-  private var planToken: String?
   var dirty: Bool { profiles != savedProfiles }
   var editingBlocked: Bool { busy || terminating || loadingProfiles || changingApproval }
   var canPreview: Bool {
@@ -175,7 +198,6 @@ final class Model: ObservableObject {
   @Published var status = L("正在读取网络状态…")
   @Published var error: String?
   @Published var routingError: String?
-  @Published var showingPlan = false
   @Published var recovery: Recovery?
   @Published var lastApplied: String?
   @Published var probes: [Probe] = []
@@ -195,7 +217,6 @@ final class Model: ObservableObject {
   var networkReady: Bool { sessionRegistered && networkAvailable && !recoveryPending && !refreshing && !sleeping && !recoveryPaused }
 
   @Published var terminating = false
-  private(set) var plannedProfile: Profile?
   var canRestoreLast: Bool {
     guard let state = recovery?.status else { return false }
     return ["applied", "pending", "failed"].contains(state)
@@ -523,25 +544,30 @@ final class Model: ObservableObject {
 
   func presentPlan(_ response: Response, for profile: Profile) {
     guard networkReady, !terminating else { return }
-    plannedProfile = profile
-    plan = response.changes ?? []
-    planNotice = response.notice
-    needsAdmin = response.needsAdmin == true
-    planToken = response.planToken
-    status = plan.isEmpty ? L("当前设置已符合场景") : L("请确认本次变更")
-    showingPlan = true
+    let preview = SwitchPreview(response, for: profile)
+    status = preview.changes.isEmpty ? L("当前设置已符合场景") : L("请确认本次变更")
+    switchPreview = preview
   }
 
-  func applyPlanned() {
-    guard showingPlan, let profile = plannedProfile, let token = planToken,
-          networkReady, !editingBlocked, !routingBusy, !plan.isEmpty,
+  func dismissPlan() {
+    guard let preview = switchPreview else { return }
+    switchPreview = nil
+    if !preview.changes.isEmpty && status == L("请确认本次变更") {
+      status = L("已取消切换，未应用任何变更")
+    }
+    onChange?()
+  }
+
+  func applyPlanned(_ preview: SwitchPreview) {
+    guard switchPreview?.id == preview.id else { return }
+    let profile = preview.profile
+    switchPreview = nil
+    guard let token = preview.token, networkReady, !editingBlocked, !routingBusy, !preview.changes.isEmpty,
           profiles.first(where: { $0.id == selectedID }) == profile else {
-      showingPlan = false
+      if status == L("请确认本次变更") { status = L("操作未完成") }
       error = L("场景或运行状态已更新，请重新预览。")
       return
     }
-    showingPlan = false
-    planToken = nil
     probes = []
     perform(L("正在切换到“{0}”…如需认证，请在 VPN 客户端登录。", profile.name), work: {
       try self.invoke("apply", payload: ["profile": self.dictionary(profile), "planToken": token])
