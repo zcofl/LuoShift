@@ -3,6 +3,8 @@ import copy
 import json
 from pathlib import Path
 import plistlib
+import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -280,6 +282,46 @@ class RecoveryActionsTests(unittest.TestCase):
         binary.touch()
         with patch.object(session_recovery, "__file__", str(resources / "session_recovery.py")):
             self.assertEqual(session_recovery.native_helper(self.store, {"appBundle": "/missing/App.app"}), binary.resolve())
+
+    def test_running_recovery_excludes_watchdog_in_another_process(self):
+        # Run the guard while dispatch holds both locks and has published the request.
+        guard = """
+import sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import network_scenes as engine
+import recovery_actions as actions
+import session_recovery
+
+store = engine.Store(sys.argv[2])
+with patch.object(session_recovery, "abandoned", return_value=True), \
+        patch.object(session_recovery, "restore") as restore:
+    if session_recovery.restore_abandoned(engine, store, sys.argv[3]):
+        raise RuntimeError("watchdog took over")
+    restore.assert_not_called()
+try:
+    with actions.request_locked(engine, store):
+        raise RuntimeError("second process acquired the request lock")
+except engine.SceneError:
+    pass
+"""
+
+        def simulate_restore(engine, store):
+            request = store.read(actions.REQUEST)
+            self.assertEqual(request["status"], "running")
+            subprocess.run([sys.executable, "-IB", "-c", guard, str(Path(engine.__file__).parent),
+                            str(store.directory), self.original["id"]], check=True, timeout=15)
+            self.assertEqual(store.read(actions.REQUEST), request)
+            self.assertEqual(store.read(session_recovery.SESSION_FILE), self.original)
+            return {"message": "verified"}
+
+        with patch.object(actions, "restore_baseline", side_effect=simulate_restore) as restore:
+            result = engine.dispatch("recovery-restore", {"emergency": True}, self.store)
+        restore.assert_called_once()
+        self.assertTrue(result["restored"], result["message"])
+        self.assertEqual(self.store.read(actions.REQUEST)["status"], "complete")
+        engine.dispatch("recovery-resume", {}, self.store)
+        self.assertIsNone(self.store.read(actions.REQUEST))
 
     def test_second_recovery_tool_cannot_overwrite_first_request(self):
         first = {"id": "first", "status": "running"}
