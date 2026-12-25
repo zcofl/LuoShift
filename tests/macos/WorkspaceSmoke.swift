@@ -353,6 +353,12 @@ func verifyAndRender() throws {
   external.companyRoute = true
   external.companyHost = "198.51.100.10"
   precondition(external.issue == nil)
+  func refreshRecovery(_ tool: RecoveryModel) {
+    tool.loadStatus()
+    let limit = Date().addingTimeInterval(10)
+    while tool.busy && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    precondition(!tool.busy && tool.error == nil, "Could not read isolated recovery status")
+  }
   let original = try catalog(.simplified)
   var starterDrafts: [Profile] = []
   for language in AppLanguage.allCases where language != .system {
@@ -465,7 +471,19 @@ func verifyAndRender() throws {
     m.clientSettings.provider = "clash"
     try snapshot(ClientSettingsView(model: m, settings: m.clientSettings), path + "/proxy-client", 570, 600)
     let tool = RecoveryModel()
-    tool.message = L("请选择恢复方式，确认后执行。")
+    precondition(tool.dataDirectory.path == directory.standardizedFileURL.path)
+    let operation = directory.appendingPathComponent("operation.json")
+    let pending = Data(#"{"systemWritePending":true,"token":"test-pending"}"#.utf8)
+    try pending.write(to: operation, options: .withoutOverwriting)
+    refreshRecovery(tool)
+    precondition(tool.authorizationToken == "test-pending")
+    precondition(tool.message == L("上次网络修改的结果还没确认。请取消之前的授权请求，或等操作结束后再核验。"))
+    try snapshot(RecoveryView(model: tool).background(Color(nsColor: .windowBackgroundColor)), path + "/recovery-pending", 680, 520)
+    let retained = try Data(contentsOf: operation)
+    precondition(retained == pending)
+    try FileManager.default.removeItem(at: operation)
+    refreshRecovery(tool)
+    precondition(tool.authorizationToken == nil && tool.message == L("请选择恢复方式，确认后执行。"))
     tool.checks = [RecoveryCheck(name: L("网络恢复"), status: "not-tested", detail: "")]
     try snapshot(RecoveryView(model: tool).background(Color(nsColor: .windowBackgroundColor)), path + "/recovery", 680, 520)
     let example = Model()
@@ -532,6 +550,6 @@ func verifyAndRender() throws {
   precondition(outcome == true && !quitting.busy && !quitting.refreshing, "Isolated cleanup failed")
   precondition(cleaned["status"] as? String == "restored" && cleaned["cleanupRequestedAt"] != nil)
   let count = FileManager.default.enumerator(atPath: assets.path)!.allObjects.compactMap { $0 as? String }.filter { $0.hasSuffix(".png") }.count
-  precondition(count >= 108)
+  precondition(count >= 112)
   print("PASS preview cancellation and Escape, isolated quit cleanup, drafts, VPN bindings, approval lifecycle, validation, save/reload and \(count) native UI snapshots in four languages")
 }

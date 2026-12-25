@@ -113,7 +113,9 @@ private final class RecoveryModel: ObservableObject {
           self.error = nil
           self.updateBaseline(value["baseline"] as? [String: Any])
           self.updateAuthorization(value)
-          self.message = L("请选择恢复方式，确认后执行。")
+          self.message = value["needsAuthorizationConfirmation"] as? Bool == true
+            ? L("上次网络修改的结果还没确认。请取消之前的授权请求，或等操作结束后再核验。")
+            : L("请选择恢复方式，确认后执行。")
         case .failure(let error):
           self.error = error.localizedDescription
           self.message = L("恢复资料读取未完成，可尝试恢复默认联网。")
