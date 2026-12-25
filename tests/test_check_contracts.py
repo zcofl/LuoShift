@@ -7,6 +7,27 @@ from jsonschema import ValidationError
 import check_contracts
 
 
+class ProfileFixtureTest(unittest.TestCase):
+    def setUp(self):
+        self.schema = check_contracts.validator("profile")
+        self.profile = check_contracts.read("fixtures/profile.json")
+
+    def test_profile_name_is_nonblank_and_single_line(self):
+        for name in ("Office\n", "Office\r\n", "Home\nOffice", " \t "):
+            with self.subTest(name=name):
+                self.assertFalse(self.schema.is_valid({**self.profile, "name": name}))
+        self.schema.validate({**self.profile, "name": "Office 工位"})
+
+    def test_vpn_alias_uses_the_entire_key(self):
+        def profile(alias):
+            return {**self.profile, "vpns": {alias: {"control": "observed", "action": "keep"}}}
+
+        for alias in ("primary\n", "wifi\n", "wifi", "a b", "_office", "a" * 65):
+            with self.subTest(alias=alias):
+                self.assertFalse(self.schema.is_valid(profile(alias)))
+        self.schema.validate(profile("A_2-" + "a" * 60))
+
+
 class DecisionFixturesTest(unittest.TestCase):
     def assert_rejects_swap(self, target, other):
         read = check_contracts.read
