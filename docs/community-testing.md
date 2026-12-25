@@ -20,6 +20,14 @@
 
 标签只用于分类。维护者先核对脱敏和版本，对冲突的结果保留不同环境记录。版本变化后重新验证。不要把单个成功案例推广为某个协议或厂商全面兼容。
 
+## Try the Mac office draft · 试填双网办公草稿
+
+On a Mac built from `main`, open **+ → Wi-Fi + Ethernet**. The RC 2 download predates this form. Enter the fictional target `192.0.2.10`, choose **Finish Later**, then reopen it from **+** before quitting. Does the target stay in place? Try the same address in both fields and check that the form explains the error. Stop there. No save, switch or service check is needed.
+
+从 `main` 构建的 Mac 版可在「＋ → 双网办公」试填，RC 2 下载版还没有这个表单。填入虚构目标 `192.0.2.10`，点「稍后继续」，在退出应用前从「＋」重新打开。目标还在吗？把同一地址填进网关，看看能否读懂提示。到此即可，无需保存、切换网络或检测服务。
+
+Share the step that was confusing in [the office profile discussion](https://github.com/zcofl/LuoShift/discussions/6). 反馈时只需说明卡在哪一步，请勿附上真实地址或截图。
+
 ## Propose a scenario · 提交场景模板
 
 Open a discussion with a short description before creating a new scenario. After agreeing on scope, add one Markdown walkthrough under `docs/scenarios/<slug>.md`. Use fictional names. The [shared policy example](../shared/README.md) is for contract tests only. Never ask readers to import it into a working profile.

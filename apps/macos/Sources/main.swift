@@ -188,10 +188,14 @@ final class Model: ObservableObject {
   @Published var approvalIssue: String?
   var approvalControls = NetworkApprovalControls.system
   @Published var firstRun = false
+  @Published var showingOfficeSetup = false
+  @Published var officeTarget = ""
+  @Published var officeGateway = ""
   var dirty: Bool { profiles != savedProfiles }
   var editingBlocked: Bool { busy || terminating || loadingProfiles || changingApproval }
   var canPreview: Bool {
-    networkReady && !editingBlocked && !routingBusy && !showingPlan && !showingClientSettings && !showingNetworkApproval && !restoringLast
+    networkReady && !editingBlocked && !routingBusy && !showingPlan && !showingOfficeSetup &&
+      !showingClientSettings && !showingNetworkApproval && !restoringLast
   }
   @Published var state: NetworkState?
   @Published var busy = false
@@ -621,15 +625,54 @@ final class Model: ObservableObject {
     return "\(base) \(suffix)"
   }
 
-  func create(copy: Profile? = nil) {
-    guard configurationLoaded, !editingBlocked else { return }
-    var draft = copy ?? Profile(id: "", name: "", host: "", gateway: "", dedicated: false,
+  private func blankProfile(_ name: String) -> Profile {
+    Profile(id: "", name: name, host: "", gateway: "", dedicated: false,
       wifiFirst: false, proxy: "keep", tun: "keep", clashMode: "keep", vpns: [:], vpnNames: [:],
       savedProxies: [:], checks: [:], companyRoute: false, protectDNS: false)
+  }
+
+  func create(copy: Profile? = nil) {
+    var draft = copy ?? blankProfile(L("新场景"))
+    if copy != nil { draft.name += L(" 副本") }
+    addDraft(draft, in: .overview)
+  }
+
+  func startProfile(_ starter: ProfileStarter) {
+    guard configurationLoaded, !editingBlocked else { return }
+    switch starter {
+    case .office: showingOfficeSetup = true
+    case .keepVPN: addDraft(blankProfile(L("保留现有 VPN")), in: .vpn)
+    case .checks: addDraft(blankProfile(L("连通性检测")), in: .checks)
+    }
+  }
+
+  // Keep incomplete addresses out of the list validated and written by Save All.
+  var officeDraft: Profile {
+    var draft = blankProfile(L("双网办公"))
+    draft.wifiFirst = true
+    draft.dedicated = true
+    draft.host = officeTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+    draft.gateway = officeGateway.trimmingCharacters(in: .whitespacesAndNewlines)
+    return draft
+  }
+
+  func finishOfficeSetup() {
+    let draft = officeDraft
+    guard showingOfficeSetup, configurationLoaded, !editingBlocked, draft.issue == nil else { return }
+    showingOfficeSetup = false
+    officeTarget = ""
+    officeGateway = ""
+    addDraft(draft, in: .wired)
+  }
+
+  private func addDraft(_ profile: Profile, in section: SceneSection) {
+    guard configurationLoaded, !editingBlocked else { return }
+    var draft = profile
     draft.id = UUID().uuidString
-    draft.name = uniqueName(copy.map { $0.name + L(" 副本") } ?? L("新场景"))
+    draft.name = uniqueName(draft.name)
     profiles.append(draft)
     selectedID = draft.id
+    self.section = section
     status = L("可编辑名称与规则，保存后会在下次启动时保留")
     onChange?()
   }
@@ -1054,7 +1097,7 @@ struct ProfileEditor: View {
     Panel(title: L("连通性检测"), icon: "stethoscope") {
       VStack(alignment: .leading, spacing: 12) {
         if profile.checks?.isEmpty != false {
-          Text(L("还没有检测地址。添加自己的业务地址，切换后即可核对服务响应。"))
+          Text(L("添加获准检测的地址，点“检测连通性”即可检查当前网络，无需切换场景。"))
             .foregroundStyle(.secondary)
         }
         ForEach((profile.checks ?? [:]).keys.sorted(), id: \.self) { name in
@@ -1505,9 +1548,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(item(L("恢复上次设置…"), action: #selector(restore), enabled: canSwitch && model.canRestoreLast))
     menu.addItem(.separator())
     menu.addItem(item(L("代理客户端设置…"), action: #selector(showClientSettings),
-      enabled: !busy && !quitting && !model.refreshing && !model.showingPlan && !model.showingNetworkApproval && !model.loadingProfiles))
+      enabled: !busy && !quitting && !model.refreshing && !model.showingPlan && !model.showingOfficeSetup &&
+        !model.showingNetworkApproval && !model.loadingProfiles))
     menu.addItem(item(L("应用分流…"), action: #selector(showAppRouting), enabled: canSwitch))
-    menu.addItem(item(L("网络授权…"), action: #selector(showNetworkApproval), enabled: !busy && !quitting && model.mayShowApproval))
+    menu.addItem(item(L("网络授权…"), action: #selector(showNetworkApproval), enabled: !busy && !quitting && !model.showingOfficeSetup && model.mayShowApproval))
     menu.addItem(.separator())
     menu.addItem(item(L("退出络枢"), action: #selector(quit), enabled: !quitting))
     return menu
@@ -1563,13 +1607,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func showNetworkApproval() {
     showWindow()
-    guard model.mayShowApproval, !routingMaintenanceRunning, !quitting else { return }
+    guard !model.showingOfficeSetup, model.mayShowApproval, !routingMaintenanceRunning, !quitting else { return }
     model.refreshApproval()
     model.showingNetworkApproval = true
   }
   @objc func showClientSettings() {
     showWindow()
-    guard !model.showingPlan, !model.showingNetworkApproval, !model.changingApproval, !model.busy, !model.restoringLast else { return }
+    guard !model.showingPlan, !model.showingOfficeSetup, !model.showingNetworkApproval,
+          !model.changingApproval, !model.busy, !model.restoringLast else { return }
     model.showingClientSettings = true
   }
   @objc func restoreDefault() {
