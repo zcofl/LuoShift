@@ -113,6 +113,61 @@ private func verifyEscape(_ model: Model, response: Response) {
   precondition(model.state?.vpns.first?.status == "Connected")
 }
 
+private func verifyStarters(_ profiles: [Profile]) -> [Profile] {
+  let m = Model()
+  m.startProfile(.office)
+  precondition(!m.showingOfficeSetup)
+  m.configurationLoaded = true
+  m.profiles = profiles
+  m.savedProfiles = profiles
+  m.selectedID = profiles[0].id
+  m.sessionRegistered = true
+  m.networkAvailable = true
+  m.startProfile(.office)
+  precondition(m.showingOfficeSetup && !m.canPreview && m.officeDraft.issue != nil)
+  m.officeTarget = " 192.0.2.10 "
+  m.finishOfficeSetup()
+  precondition(m.profiles == profiles && !m.dirty)
+  m.showingOfficeSetup = false
+  precondition(m.canPreview && ProfileStarter.office.title(m) == L("继续配置双网办公"))
+  m.startProfile(.office)
+  precondition(m.officeDraft.host == "192.0.2.10")
+  for gateway in ["invalid", "192.0.2.10", "192.0.2.010", "192.0.2.1\u{0}0", "0.0.0.0",
+                  "127.0.0.2", "239.1.2.3", "255.255.255.255"] {
+    m.officeGateway = gateway
+    m.finishOfficeSetup()
+    precondition(m.officeDraft.issue != nil && m.showingOfficeSetup && !m.dirty, "Invalid gateway accepted")
+  }
+  m.officeGateway = "192.0.2.1 "
+  m.officeTarget = "127.0.0.1"
+  precondition(m.officeDraft.issue?.section == .wired)
+  m.officeTarget = "192.0.2.10"
+  m.busy = true
+  m.finishOfficeSetup()
+  precondition(m.showingOfficeSetup && !m.dirty)
+  m.busy = false
+  m.finishOfficeSetup()
+  let office = m.profiles.last!
+  precondition(!m.showingOfficeSetup && m.officeTarget.isEmpty && m.officeGateway.isEmpty && m.dirty)
+  precondition(m.section == .wired && office.id == m.selectedID && office.issue == nil)
+  precondition(office.wifiFirst && office.dedicated && office.gateway == "192.0.2.1" && office.host == "192.0.2.10")
+  m.startProfile(.keepVPN)
+  precondition(m.section == .vpn && m.profiles.last?.dedicated == false)
+  m.startProfile(.checks)
+  precondition(m.section == .checks && m.profiles.last?.wifiFirst == false)
+  m.startProfile(.checks)
+  precondition(m.profiles.count == profiles.count + 4 && m.savedProfiles == profiles)
+  precondition(Set(m.profiles.map(\.id)).count == m.profiles.count)
+  precondition(Set(m.profiles.map(\.name)).count == m.profiles.count)
+  for draft in m.profiles.suffix(4) {
+    precondition(draft.vpns.isEmpty && draft.vpnActionsByName == nil && !draft.usesVPNRoute)
+    precondition(draft.proxy == "keep" && draft.tun == "keep" && draft.clashMode == "keep")
+    precondition(draft.protectDNS == false && draft.checks == [:])
+  }
+  precondition(!m.busy && !m.showingPlan && m.probes.isEmpty)
+  return Array(m.profiles.suffix(4))
+}
+
 func verifyAndRender() throws {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
@@ -174,17 +229,21 @@ func verifyAndRender() throws {
   precondition(NSImage(contentsOf: templateURL)?.isValid == true)
   let menuIcon = AppDelegate.menuBarIcon()!
   precondition(menuIcon.isTemplate && menuIcon.size == NSSize(width: 18, height: 18))
+  // Reuse one offscreen window. Repeatedly ordering new windows on and off
+  // screen can exhaust the worker queue before the asynchronous quit check.
+  let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 1030, height: 715),
+    styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.animationBehavior = .none
+  defer { window.close() }
   func snapshot<V: View>(_ root: V, _ key: String, _ width: Int = 1030, _ height: Int = 715, dark: Bool = false, switchTo: AppLanguage? = nil) throws {
     let size = NSSize(width: width, height: height)
-    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-      styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     let view = NSHostingView(rootView: root.environment(\.controlActiveState, .key))
     window.contentView = view
     window.setContentSize(size)
     window.setFrameOrigin(NSPoint(x: -5000, y: -5000))
-    window.makeKeyAndOrderFront(nil)
+    if !window.isVisible { window.makeKeyAndOrderFront(nil) }
     RunLoop.main.run(until: Date().addingTimeInterval(0.22))
     if let language = switchTo {
       LanguageStore.shared.select(language, persist: false)
@@ -196,8 +255,7 @@ func verifyAndRender() throws {
     let bitmap = view.bitmapImageRepForCachingDisplay(in: rect)!
     view.cacheDisplay(in: rect, to: bitmap)
     try bitmap.representation(using: .png, properties: [:])!.write(to: assets.appendingPathComponent(key + ".png"))
-    window.orderOut(nil)
-    window.close()
+    window.contentView = nil
   }
   try snapshot(MainView(model: model), "overview")
   model.firstRun = false
@@ -296,6 +354,7 @@ func verifyAndRender() throws {
   external.companyHost = "198.51.100.10"
   precondition(external.issue == nil)
   let original = try catalog(.simplified)
+  var starterDrafts: [Profile] = []
   for language in AppLanguage.allCases where language != .system {
     let strings = try catalog(language)
     precondition(!original.isEmpty && strings.keys == original.keys)
@@ -340,6 +399,20 @@ func verifyAndRender() throws {
       NetworkService(name: "Ethernet", device: "en1", active: true)],
       proxies: ["Wi-Fi":disabled,"Ethernet":disabled],
       vpns: [VPNService(id: "office", name: L("工作 VPN"), status: "Disconnected")], clash: nil, routes: "")
+    starterDrafts += verifyStarters(m.profiles)
+    m.firstRun = true
+    try snapshot(MainView(model: m), path + "/starters", 842, 550)
+    m.officeTarget = "192.0.2.10"
+    try snapshot(MainView(model: m), path + "/resume", 842, 550, dark: true)
+    m.startProfile(.office)
+    m.officeGateway = "192.0.2.10"
+    try snapshot(OfficeSetupView(model: m), path + "/office-invalid", 500, 460, dark: true)
+    m.officeGateway = "192.0.2.1"
+    try snapshot(OfficeSetupView(model: m), path + "/office-ready", 500, 440)
+    m.showingOfficeSetup = false
+    m.officeTarget = ""
+    m.officeGateway = ""
+    m.firstRun = false
     try snapshot(MainView(model: m), path + "/overview", 1080, 660)
     m.recoveryPending = true
     m.status = L("存在待恢复的网络设置，请手动恢复。")
@@ -422,11 +495,18 @@ func verifyAndRender() throws {
     if language == .english {
       m.section = .checks
       m.profiles[0].name = "Office {0} 100%"
+      m.officeTarget = "192.0.2.10"
       let unsaved = m.profiles
       try snapshot(MainView(model: m), "live-language-switch", 842, 550, switchTo: .japanese)
       precondition(m.profiles == unsaved && m.dirty && m.status == L("已更新界面语言"))
+      precondition(m.officeTarget == "192.0.2.10" && m.officeDraft.name == L("双网办公"))
     }
   }
+  let unchanged = try model.invoke("profiles")
+  precondition(unchanged.profiles == profiles)
+  _ = try model.invoke("save", payload: ["profiles": try starterDrafts.map { try model.dictionary($0) }])
+  let savedStarters = try model.invoke("profiles")
+  precondition(savedStarters.profiles == starterDrafts)
   _ = try model.invoke("save", payload: ["profiles": [try model.dictionary(external)]])
   let loadedExternal = try model.invoke("profiles")
   precondition(loadedExternal.profiles == [external])
@@ -448,9 +528,10 @@ func verifyAndRender() throws {
   let deadline = Date().addingTimeInterval(10)
   while outcome == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
   let cleaned = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
-  precondition(outcome == true && !quitting.busy && !quitting.refreshing)
+  precondition(outcome != nil, "Isolated cleanup did not finish within 10 seconds")
+  precondition(outcome == true && !quitting.busy && !quitting.refreshing, "Isolated cleanup failed")
   precondition(cleaned["status"] as? String == "restored" && cleaned["cleanupRequestedAt"] != nil)
   let count = FileManager.default.enumerator(atPath: assets.path)!.allObjects.compactMap { $0 as? String }.filter { $0.hasSuffix(".png") }.count
-  precondition(count >= 92)
+  precondition(count >= 108)
   print("PASS preview cancellation and Escape, isolated quit cleanup, drafts, VPN bindings, approval lifecycle, validation, save/reload and \(count) native UI snapshots in four languages")
 }

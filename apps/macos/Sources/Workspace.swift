@@ -7,16 +7,44 @@ enum SceneSection: String, CaseIterable, Identifiable {
   var id: String { rawValue }
 }
 
+enum ProfileStarter: String, CaseIterable {
+  case office = "双网办公", keepVPN = "保留现有 VPN", checks = "仅检测连通性"
+
+  var icon: String {
+    switch self {
+    case .office: return "cable.connector"
+    case .keepVPN: return "lock.shield"
+    case .checks: return "stethoscope"
+    }
+  }
+
+  func title(_ model: Model) -> String {
+    if self == .office && (!model.officeTarget.isEmpty || !model.officeGateway.isEmpty) {
+      return L("继续配置双网办公")
+    }
+    return L(rawValue)
+  }
+}
+
 extension Profile {
   var usesVPNRoute: Bool { companyRoute ?? !(companyHost ?? "").isEmpty }
+
+  // Match validate_route_ip before adding a draft to the Save All list.
+  private func validRouteIP(_ value: String) -> Bool {
+    // Network.framework can normalize leading zeroes and only flag 127.0.0.1 as loopback.
+    guard let address = IPv4Address(value),
+          address.rawValue.map({ String($0) }).joined(separator: ".") == value else { return false }
+    return address != .any && address != .broadcast && address.rawValue.first != 127 && !address.isMulticast
+  }
+
   var issue: (section: SceneSection, message: String)? {
     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.rangeOfCharacter(from: .controlCharacters) != nil {
       return (.overview, L("请填写单行场景名称。"))
     }
-    if (dedicated || !host.isEmpty) && IPv4Address(host) == nil { return (.wired, L("请填写有效的专网目标 IPv4 地址。")) }
-    if (dedicated || !gateway.isEmpty) && IPv4Address(gateway) == nil { return (.wired, L("请填写有效的有线网关 IPv4 地址。")) }
+    if (dedicated || !host.isEmpty) && !validRouteIP(host) { return (.wired, L("请填写有效的专网目标 IPv4 地址。")) }
+    if (dedicated || !gateway.isEmpty) && !validRouteIP(gateway) { return (.wired, L("请填写有效的有线网关 IPv4 地址。")) }
     if !host.isEmpty && host == gateway { return (.wired, L("目标和网关不能相同。")) }
-    if (usesVPNRoute || !(companyHost ?? "").isEmpty) && IPv4Address(companyHost ?? "") == nil {
+    if (usesVPNRoute || !(companyHost ?? "").isEmpty) && !validRouteIP(companyHost ?? "") {
       return (.vpn, L("请填写有效的主 VPN 目标 IPv4 地址。"))
     }
     if (checks?.count ?? 0) > 12 { return (.checks, L("每个场景最多支持 12 个检测地址。")) }
@@ -131,6 +159,7 @@ struct MainView: View {
     .sheet(item: Binding(get: { model.switchPreview }, set: { if $0 == nil { model.dismissPlan() } })) {
       PlanView(model: model, preview: $0)
     }
+    .sheet(isPresented: $model.showingOfficeSetup) { OfficeSetupView(model: model) }
     .sheet(isPresented: $model.showingNetworkApproval) { NetworkApprovalView(model: model) }
     .sheet(isPresented: $model.showingClientSettings) {
       ClientSettingsView(model: model, settings: model.clientSettings)
@@ -179,6 +208,10 @@ struct MainView: View {
           Button(L("记录当前配置"), action: model.capture).disabled(!model.canPreview)
           if let current = profile {
             Button(L("复制选中场景")) { model.create(copy: current) }
+          }
+          Divider()
+          ForEach(ProfileStarter.allCases, id: \.self) { starter in
+            Button(starter.title(model)) { model.startProfile(starter) }
           }
         } label: { Image(systemName: "plus.circle").font(.title3) }
           .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(L("添加场景"))
@@ -317,6 +350,42 @@ struct MainView: View {
   }
 }
 
+struct OfficeSetupView: View {
+  @ObservedObject var model: Model
+
+  var body: some View {
+    let draft = model.officeDraft
+    VStack(alignment: .leading, spacing: 18) {
+      Label(L("双网办公"), systemImage: "cable.connector").font(.title2.bold())
+      Text(L("优先使用 Wi-Fi，指定主机的所有端口走有线网络。VPN 和代理默认保持现状。"))
+        .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 6) {
+        Text(L("目标 IPv4")).font(.headline)
+        TextField(L("例如 192.0.2.10"), text: $model.officeTarget).accessibilityLabel(L("目标 IPv4"))
+        Text(L("向服务负责人确认要访问的服务器 IPv4 地址。")).font(.callout).foregroundStyle(.secondary)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text(L("网关")).font(.headline)
+        TextField(L("例如 192.0.2.1"), text: $model.officeGateway).accessibilityLabel(L("网关"))
+        Text(L("向网管确认有线网络的网关地址。请勿填写 Wi-Fi 网关。")).font(.callout).foregroundStyle(.secondary)
+      }
+      if let issue = draft.issue, !draft.host.isEmpty && !draft.gateway.isEmpty {
+        Label(issue.message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+      }
+      Divider()
+      Text(L("稍后可从“＋”继续填写，退出应用后会清空。创建草稿不会切换网络。"))
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Button(L("稍后继续")) { model.showingOfficeSetup = false }.keyboardShortcut(.cancelAction)
+        Spacer()
+        Button(L("创建草稿"), action: model.finishOfficeSetup).buttonStyle(.borderedProminent)
+          .disabled(!model.configurationLoaded || model.editingBlocked || draft.issue != nil)
+      }.controlSize(.large)
+    }.padding(24).frame(width: 500).textFieldStyle(.roundedBorder)
+      .background(Color(nsColor: .windowBackgroundColor))
+  }
+}
+
 struct PlanView: View {
   @ObservedObject var model: Model
   let preview: SwitchPreview
@@ -424,14 +493,28 @@ struct Overview: View {
         .background(LinearGradient(colors: [Color(red: 0.065, green: 0.22, blue: 0.41),
           Color(red: 0.03, green: 0.38, blue: 0.43)], startPoint: .leading, endPoint: .trailing),
           in: RoundedRectangle(cornerRadius: 14))
-      if model.firstRun {
-        HStack(spacing: 12) {
-          Image(systemName: "lightbulb").foregroundStyle(Color.accentColor)
-          Text(L("首次使用可以先记录当前配置，再按需调整。保存场景不会切换网络。"))
-            .font(.callout).fixedSize(horizontal: false, vertical: true)
-          Spacer(minLength: 0)
-          Button(L("记录当前配置"), action: model.capture).disabled(!model.canPreview)
-        }.padding(.horizontal, 4)
+      if model.firstRun && !model.dirty {
+        VStack(alignment: .leading, spacing: 10) {
+          HStack {
+            Text(L("从草稿开始")).font(.headline)
+            Spacer()
+            Button(L("记录当前配置"), action: model.capture).disabled(!model.canPreview)
+          }
+          HStack(spacing: 10) {
+            ForEach(ProfileStarter.allCases, id: \.self) { starter in
+              Button { model.startProfile(starter) } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                  Image(systemName: starter.icon).font(.title3).foregroundStyle(Color.accentColor)
+                  Text(starter.title(model)).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                  .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                  .contentShape(Rectangle())
+              }.buttonStyle(.plain).disabled(!model.configurationLoaded)
+            }
+          }.fixedSize(horizontal: false, vertical: true)
+          Text(L("创建和保存场景不会切换网络。连通性检测需手动启动。"))
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
       }
       Panel(title: L("场景设置"), icon: "slider.horizontal.3") {
         row(.wired, "cable.connector", scene.routeLabel)
