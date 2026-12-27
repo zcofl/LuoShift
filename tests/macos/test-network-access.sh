@@ -6,6 +6,12 @@ if [[ -d /Applications/Xcode.app ]]; then export DEVELOPER_DIR=/Applications/Xco
 mkdir -p .build
 dir=$(mktemp -d "$PWD/.build/bridge-smoke.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
+# Foundation can shorten /private/tmp and /private/var when resolving the
+# fixture. Launch the two bridge hosts with the same path as their script.
+host_dir="$dir"
+if [[ "$dir" == /private/(tmp|var)/* && "$dir" -ef "${dir#/private}" ]]; then
+  host_dir="${dir#/private}"
+fi
 compile_swift() {
   xcrun swiftc -sdk "$(xcrun --show-sdk-path)" -target "$(uname -m)-apple-macosx13.0" -swift-version 5 \
     -module-cache-path "$PWD/.build/module-cache-xcode" -D LUOSHU_ACCESS_TEST "$@"
@@ -14,10 +20,10 @@ shared=(../../platforms/macos/Sources/{NetworkOperations,ProxyTypes,NetworkDNSAc
 compile_swift -D LUOSHU_DAEMON "${shared[@]}" ../../platforms/macos/Sources/{ProxyPreferences,NetworkDaemon}.swift -o "$dir/daemon"
 "$dir/daemon"
 compile_swift -D LUOSHU_BRIDGE_TEST -D LUOSHU_HELPER ../../platforms/macos/Sources/EngineRunner.swift ../../apps/macos/Sources/Localization.swift ../../tests/macos/BridgeSmoke.swift -o "$dir/bridge"
-"$dir/bridge"
+"$host_dir/bridge"
 compile_swift ../../platforms/macos/Sources/NetworkDNSAccess.swift ../../tests/macos/DNSAccessSmoke.swift -o "$dir/receipt"
 "$dir/receipt"
 compile_swift -D LUOSHU_DAEMON ../../platforms/macos/Sources/NetworkDNSAccess.swift ../../tests/macos/DNSAccessSmoke.swift -o "$dir/lease"
 "$dir/lease"
 compile_swift -D LUOSHU_HELPER "${shared[@]}" ../../platforms/macos/Sources/{EngineRunner,NetworkAccess,SessionAuthorization}.swift ../../apps/macos/Sources/Localization.swift -o "$dir/client"
-"$dir/client"
+"$host_dir/client"

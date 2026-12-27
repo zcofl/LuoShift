@@ -64,16 +64,19 @@ struct BridgeSmoke {
       let reply = try run(command)
       precondition(reply["bridged"] as? Bool == false)
     }
-    for command in ["apply", "restore", "default", "session-restore", "session-cleanup", "dns-reconcile",
-                    "recovery-restore", "recovery-uninstall-prepare"] {
+    let writes = ["apply", "restore", "default", "session-restore", "session-cleanup", "dns-reconcile",
+                  "recovery-restore", "recovery-uninstall-prepare"]
+    for command in writes {
       let reply = try run(command)
-      precondition(reply["bridged"] as? Bool == true)
+      precondition(reply["bridged"] as? Bool == true, "Missing test bridge for \(command)")
+      let custom = try run(command, path: sandbox.path)
+      precondition(custom["bridged"] as? Bool == false, "Unexpected bridge for \(command) with a custom directory")
     }
-    let custom = try run("apply", path: sandbox.path)
-    precondition(custom["bridged"] as? Bool == false)
     NetworkAccess.shouldBridge = false
-    let disabled = try run("apply")
-    precondition(disabled["bridged"] as? Bool == false)
+    for command in writes {
+      let disabled = try run(command)
+      precondition(disabled["bridged"] as? Bool == false, "Unexpected bridge for \(command) while disabled")
+    }
     NetworkAccess.shouldBridge = true
     let change = [["/usr/sbin/networksetup", "-ordernetworkservices", "Wi-Fi", "工位网卡"]]
     let restore = [["/sbin/route", "-n", "delete", "-host", "192.0.2.1"]]
@@ -102,7 +105,7 @@ struct BridgeSmoke {
       let denied = try run("apply", [invalid])
       precondition(denied["ok"] as? Bool == false && NetworkAccess.submissions.count == count)
     }
-    print("PASS EngineRunner IPC: 7 non-writing commands, 8 write paths, disabled/custom directory, 4 batches, 4 failures, 3 rejected payloads")
+    print("PASS EngineRunner IPC: 7 non-writing commands, \(writes.count) write paths with default/custom directories and bridge disabled, 4 batches, 4 failures, 3 rejected payloads")
   }
 }
 #endif
