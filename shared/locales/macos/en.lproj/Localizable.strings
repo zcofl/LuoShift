@@ -402,6 +402,7 @@
 "恢复引擎未返回有效结果，请重新打开完整安装包中的恢复工具。" = "Invalid recovery response. Reopen LuoShift Recovery from the original package.";
 "恢复请求未完成。" = "Recovery request incomplete.";
 "请选择恢复方式，确认后执行。" = "Choose a recovery option and confirm to continue.";
+"上次网络修改的结果还没确认。请取消之前的授权请求，或等操作结束后再核验。" = "The previous network change hasn’t been verified. Cancel the earlier authorization prompt or wait for the operation to finish, then recheck.";
 "恢复资料读取未完成，可尝试恢复默认联网。" = "Couldn’t read all recovery data. Try restoring the default network.";
 "\n快照时间 " = "\nSnapshot taken: ";
 "程序将先恢复并核验已知接管前状态，成功后关闭络枢，将应用和配置移到废纸篓。恢复结果会另行保留。\n应用 " = "LuoShift will restore and verify the known initial settings, quit, then move the app and settings to the Trash. Recovery results are kept separately.\nApp: ";

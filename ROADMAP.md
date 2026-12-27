@@ -48,7 +48,8 @@ Pick one small task above, or help review one of the outcomes below. 按兴趣�
 | --- | --- | --- |
 | Quit interrupted · 退出清理中断 | [#17](https://github.com/zcofl/LuoShift/pull/17) Retry removes the remaining route. 重试清理剩余路由。 | Process termination and standalone recovery · 实际进程中断与独立恢复工具 |
 | Authorization declined · 取消或拒绝授权 | [#22](https://github.com/zcofl/LuoShift/pull/22) Saved edits and the recovery snapshot survive. 保留已保存的编辑与恢复快照。 | System dialog and unsaved edits · 真实弹窗与未保存的编辑 |
-| Manual recovery requested · 用户发起恢复 | [#24](https://github.com/zcofl/LuoShift/pull/24) The watchdog yields if a request arrives just before it takes the lock. 后台获得操作锁前收到手动恢复请求，会让出操作权。 | Two running processes · 两个实际进程同时运行 |
+| Unverified change · 上次修改待核验 | The [Recovery window test](tests/macos/WorkspaceSmoke.swift) checks the warning in four languages. Once the pending record clears, refreshing restores the usual instructions. 四种语言都提示先处理上次授权。待核验记录清除后，刷新即显示恢复选项说明。 | Real authorization prompt on an installed Mac build · 安装后实际授权弹窗 |
+| Manual recovery requested · 用户发起恢复 | [#24](https://github.com/zcofl/LuoShift/pull/24) The watchdog yields to a manual request. [#27](https://github.com/zcofl/LuoShift/pull/27) A second Python process cannot take the request lock or repeat the recovery. 后台让出操作权，另一进程无法取得请求锁或重复恢复。 | Installed recovery tool and watchdog running together · 安装后独立工具与后台进程同时运行 |
 | DNS cleanup failed · DNS 清理失败 | [#25](https://github.com/zcofl/LuoShift/pull/25) The recovery command reopens the journal. A failed retry blocks resume. A successful retry still waits for explicit resume. 恢复命令能重新读取记录。重试失败时无法恢复管理，成功后仍需手动恢复管理。 | Standalone app launch and prompts · 独立工具启动与系统弹窗 |
 
 Run the [quit tests](tests/macos/test_session_recovery.py) from the repository root on macOS. 在项目根目录执行退出测试。
