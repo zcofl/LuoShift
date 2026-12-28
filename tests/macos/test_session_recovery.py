@@ -4,6 +4,7 @@ import io
 import plistlib
 import json
 import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 import tempfile
@@ -189,6 +190,76 @@ class SessionRecoveryTests(unittest.TestCase):
                 self.assertEqual(saved["networkBefore"], original["networkBefore"])
                 self.assertEqual(self.store.read("profiles.json"), edits)
                 self.assertIsNone(self.store.read("operation.json"))
+
+    def test_quit_process_exits_before_authorization_reply(self):
+        original = self.session(managerPID=1234, automaticRecoveryMayRetry=True)
+        edits = [{"name": "Edited office profile"}]
+        self.store.write("profiles.json", edits)
+        # Exit after the bridge flushes its request, without running Python cleanup handlers.
+        child = """
+import os
+import subprocess
+import sys
+from unittest.mock import Mock
+sys.path.insert(0, sys.argv[1])
+import network_dns
+import network_scenes as engine
+import session_recovery
+
+class ExitBeforeReply:
+    def readline(self, limit):
+        subprocess.run.assert_not_called()
+        engine.switch_vpn.assert_not_called()
+        os._exit(73)
+
+store = engine.Store(sys.argv[2])
+session = store.read(session_recovery.SESSION_FILE)
+current = session["networkBefore"]
+current["services"].reverse()
+network_dns.sync = Mock()
+engine.inspect = Mock(return_value=current)
+engine.operation_process_identity = Mock(return_value={"start": "test-writer"})
+engine.switch_vpn = Mock(side_effect=AssertionError("unexpected VPN change"))
+subprocess.run = Mock(side_effect=AssertionError("unexpected external command"))
+engine.ADMIN_BRIDGE = engine.AdminBridge("a" * 32, ExitBeforeReply(), sys.stdout.buffer)
+engine.dispatch("session-cleanup", {"managerPID": session["managerPID"]}, store)
+"""
+        result = subprocess.run([sys.executable, "-IB", "-c", child, str(Path(engine.__file__).parent),
+                                 self.temporary.name], stdout=subprocess.PIPE, timeout=15)
+        self.assertEqual(result.returncode, 73)
+        self.assertEqual(json.loads(result.stdout)["commands"],
+                         [["/usr/sbin/networksetup", "-ordernetworkservices", "Wi-Fi", "USB LAN"]])
+
+        store = engine.Store(self.temporary.name)
+        operation = store.read("operation.json")
+        self.assertTrue(operation["systemWritePending"])
+        self.assertEqual(operation["operation"], "session-cleanup")
+        with patch.object(engine, "operation_process_identity", return_value={}), \
+                patch.object(engine.os, "kill", side_effect=ProcessLookupError), \
+                patch("network_dns.sync") as dns, patch.object(engine, "admin") as admin:
+            pending = engine.dispatch("recovery-status", {}, store)
+            self.assertTrue(pending["needsAuthorizationConfirmation"])
+            self.assertEqual(pending["pendingOperationToken"], operation["token"])
+            with self.assertRaisesRegex(engine.SceneError, "管理员授权"):
+                engine.dispatch("session-cleanup", {"managerPID": 1234}, store)
+            stale = {"confirmed": True, "pendingOperationToken": "stale"}
+            self.assertFalse(engine.dispatch("recovery-acknowledge", stale, store)["acknowledged"])
+            self.assertEqual(store.read("operation.json"), operation)
+
+            confirm = {"confirmed": True, "pendingOperationToken": pending["pendingOperationToken"]}
+            self.assertTrue(engine.dispatch("recovery-acknowledge", confirm, store)["acknowledged"])
+            self.assertFalse(engine.dispatch("recovery-status", {}, store)["needsAuthorizationConfirmation"])
+            with patch.object(recovery, "abandoned", return_value=True), patch.object(recovery, "restore") as retry:
+                self.assertFalse(recovery.restore_abandoned(engine, store, original["id"]))
+                retry.assert_not_called()
+            dns.assert_not_called()
+            admin.assert_not_called()
+        saved = store.read(recovery.SESSION_FILE)
+        self.assertEqual(saved["status"], "dirty")
+        self.assertTrue(saved["cleanupRequestedAt"])
+        self.assertFalse(saved.get("automaticRecoveryMayRetry"))
+        self.assertEqual(saved["networkBefore"], original["networkBefore"])
+        self.assertEqual(store.read("profiles.json"), edits)
 
     def test_quit_requires_session_owner(self):
         self.session(managerPID=1234)
