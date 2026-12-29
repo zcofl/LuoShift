@@ -53,6 +53,11 @@ private func argument(_ key: String) -> String? {
 }
 
 private final class RecoveryModel: ObservableObject {
+  // A damaged record may still require confirmation even if it has no usable token.
+  private struct PendingAuthorization {
+    let token: String?
+  }
+
   @Published var action = RecoveryAction(rawValue: argument("--action") ?? "original") ?? .original
   @Published var busy = false
   @Published var message = L("正在读取恢复资料…")
@@ -61,9 +66,14 @@ private final class RecoveryModel: ObservableObject {
   @Published var error: String?
   @Published var receipt: URL?
   @Published var canRetry = false
-  @Published var authorizationToken: String?
+  @Published private var pendingAuthorization: PendingAuthorization?
   @Published var uninstalled = false
   @Published var recoveryCopy: URL?
+  var authorizationToken: String? { pendingAuthorization?.token }
+  var canStartRecovery: Bool { !busy && !uninstalled && pendingAuthorization == nil }
+  private var pendingMessage: String {
+    L("上次网络修改的结果还没确认。请取消之前的授权请求，或等操作结束后再核验。")
+  }
   var staged = CommandLine.arguments.contains("--staged")
     && Bundle.main.bundleURL.deletingLastPathComponent().lastPathComponent.hasPrefix("luoshu-recovery-")
   let dataDirectory = URL(fileURLWithPath: argument("--data-dir")
@@ -101,7 +111,7 @@ private final class RecoveryModel: ObservableObject {
     return result
   }
 
-  func loadStatus() {
+  func loadStatus(preservingError: Bool = false) {
     guard !busy, !uninstalled else { return }
     busy = true
     DispatchQueue.global(qos: .userInitiated).async {
@@ -110,15 +120,13 @@ private final class RecoveryModel: ObservableObject {
         self.busy = false
         switch result {
         case .success(let value):
-          self.error = nil
+          if !preservingError { self.error = nil }
           self.updateBaseline(value["baseline"] as? [String: Any])
           self.updateAuthorization(value)
-          self.message = value["needsAuthorizationConfirmation"] as? Bool == true
-            ? L("上次网络修改的结果还没确认。请取消之前的授权请求，或等操作结束后再核验。")
-            : L("请选择恢复方式，确认后执行。")
+          self.message = self.pendingAuthorization == nil ? L("请选择恢复方式，确认后执行。") : self.pendingMessage
         case .failure(let error):
           self.error = error.localizedDescription
-          self.message = L("恢复资料读取未完成，可尝试恢复默认联网。")
+          self.message = self.pendingAuthorization == nil ? L("恢复资料读取未完成，可尝试恢复默认联网。") : self.pendingMessage
         }
 
       }
@@ -138,20 +146,20 @@ private final class RecoveryModel: ObservableObject {
   }
 
   private func updateAuthorization(_ value: [String: Any]) {
-    if value["needsAuthorizationConfirmation"] as? Bool == false {
-      authorizationToken = nil
+    let required = value["needsAuthorizationConfirmation"] as? Bool
+    if required == false {
+      pendingAuthorization = nil
       return
     }
-    if let token = value["pendingOperationToken"] as? String {
-      authorizationToken = token
-    } else if let operation = value["operation"] as? [String: Any],
-      operation["systemWritePending"] as? Bool == true {
-      authorizationToken = operation["token"] as? String
-    }
+    let operation = value["operation"] as? [String: Any]
+    let pending = operation?["systemWritePending"] as? Bool == true
+    let token = value["pendingOperationToken"] as? String ?? (pending ? operation?["token"] as? String : nil)
+    guard required == true || pending || token != nil else { return }
+    pendingAuthorization = PendingAuthorization(token: token?.isEmpty == false ? token : nil)
   }
 
   func confirmAndRun(force: Bool = false) {
-    guard !busy, !uninstalled else { return }
+    guard canStartRecovery else { return }
     let alert = NSAlert()
     alert.messageText = action.title
     if action == .uninstall {
@@ -163,7 +171,7 @@ private final class RecoveryModel: ObservableObject {
     alert.alertStyle = .warning
     alert.addButton(withTitle: action.title).keyEquivalent = ""
     alert.addButton(withTitle: L("取消")).keyEquivalent = "\r"
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    guard alert.runModal() == .alertFirstButtonReturn, canStartRecovery else { return }
     run(force: force)
   }
 
@@ -172,7 +180,6 @@ private final class RecoveryModel: ObservableObject {
     busy = true
     error = nil
     canRetry = false
-    authorizationToken = nil
     message = L("正在暂停场景操作、恢复并核验网络设置…")
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result {
@@ -181,9 +188,9 @@ private final class RecoveryModel: ObservableObject {
                                   "forceTakeover": force])
       }
       DispatchQueue.main.async {
-        self.busy = false
         switch result {
         case .success(let value):
+          self.busy = false
           self.message = value["message"] as? String ?? L("已收到恢复结果。")
           self.checks = (value["checks"] as? [[String: Any]] ?? []).map {
             RecoveryCheck(name: $0["name"] as? String ?? L("恢复项目"),
@@ -214,9 +221,13 @@ private final class RecoveryModel: ObservableObject {
   }
 
   private func refreshAuthorizationAfterFailure() {
+    // Keep retry disabled until the status read finishes, including on read failure.
     DispatchQueue.global(qos: .utility).async {
-      if let value = try? self.invoke("recovery-status") {
-        DispatchQueue.main.async { self.updateAuthorization(value) }
+      let value = try? self.invoke("recovery-status")
+      DispatchQueue.main.async {
+        if let value { self.updateAuthorization(value) }
+        if self.pendingAuthorization != nil { self.message = self.pendingMessage }
+        self.busy = false
       }
     }
   }
@@ -235,17 +246,21 @@ private final class RecoveryModel: ObservableObject {
       DispatchQueue.main.async {
         self.busy = false
         switch result {
-        case .success(let value):
-          if value["acknowledged"] as? Bool == true {
-            self.authorizationToken = nil
-            self.message = value["message"] as? String ?? L("已重新核验原操作，可重试恢复。")
-          } else {
-            self.updateAuthorization(value)
-            self.error = value["message"] as? String ?? L("原操作仍未确认结束，请完成原系统任务后重试。")
-          }
+        case .success(let value): self.applyAcknowledgement(value)
         case .failure(let error): self.error = error.localizedDescription
         }
       }
+    }
+  }
+
+  func applyAcknowledgement(_ value: [String: Any]) {
+    if value["acknowledged"] as? Bool == true {
+      pendingAuthorization = nil
+      error = nil
+      message = value["message"] as? String ?? L("已重新核验原操作，可重试恢复。")
+    } else {
+      updateAuthorization(value)
+      error = value["message"] as? String ?? L("原操作仍未确认结束，请完成原系统任务后重试。")
     }
   }
 
@@ -487,16 +502,18 @@ private struct RecoveryView: View {
         }
       }
       HStack {
-        Button(L("刷新恢复资料"), action: model.loadStatus).disabled(model.busy || model.uninstalled)
+        Button(L("刷新恢复资料")) { model.loadStatus() }.disabled(model.busy || model.uninstalled)
         if let receipt = model.receipt {
           Button(L("查看恢复结果")) { NSWorkspace.shared.activateFileViewerSelecting([receipt]) }
         }
         Spacer()
-        Button(model.action.title) { model.confirmAndRun() }.disabled(model.busy || model.uninstalled)
-          .keyboardShortcut(.defaultAction)
+        Button(model.action.title) { model.confirmAndRun() }
+          .keyboardShortcut(model.canStartRecovery ? .defaultAction : nil)
+          .disabled(!model.canStartRecovery)
       }
       if model.canRetry && !model.busy && !model.uninstalled {
         Button(L("停止当前络枢操作并重试")) { model.confirmAndRun(force: true) }
+          .disabled(!model.canStartRecovery)
       }
       if model.authorizationToken != nil && !model.busy {
         Button(L("已结束原授权，重新核验"), action: model.acknowledgeAuthorization)
@@ -601,6 +618,7 @@ private final class RecoveryDelegate: NSObject, NSApplicationDelegate, NSWindowD
     window.center()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    model.loadStatus(preservingError: true)
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
