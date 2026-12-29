@@ -526,8 +526,8 @@ func verifyAndRender() throws {
   let savedStarters = try model.invoke("profiles")
   precondition(savedStarters.profiles == starterDrafts)
   _ = try model.invoke("save", payload: ["profiles": [try model.dictionary(external)]])
-  let loadedExternal = try model.invoke("profiles")
-  precondition(loadedExternal.profiles == [external])
+  let savedExternal = try model.invoke("profiles").profiles ?? []
+  precondition(savedExternal == [external])
   external.bindVPN("", to: .primary)
   external.bindVPN("", to: .secondary)
   precondition(external.vpnBindings == nil && !external.externalPrimary && !external.hasExternalBinding)
@@ -536,20 +536,53 @@ func verifyAndRender() throws {
   let file = directory.appendingPathComponent("session.json")
   let journal: [String: Any] = ["id": UUID().uuidString, "status": "armed",
                                 "managerPID": Int(ProcessInfo.processInfo.processIdentifier)]
-  try JSONSerialization.data(withJSONObject: journal).write(to: file)
+  let originalSession = try JSONSerialization.data(withJSONObject: journal)
+  try originalSession.write(to: file, options: .withoutOverwriting)
+  LanguageStore.shared.select(.simplified, persist: false)
   let quitting = Model()
   quitting.approvalControls = ApprovalFixture().controls
   quitting.sessionRegistered = true
   quitting.terminating = true
-  var outcome: Bool?
-  quitting.cleanupKeepingVPN { outcome = $0 }
-  let deadline = Date().addingTimeInterval(10)
-  while outcome == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+  func attemptCleanup() -> Bool {
+    var outcome: Bool?
+    quitting.cleanupKeepingVPN { outcome = $0 }
+    let deadline = Date().addingTimeInterval(10)
+    while outcome == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    guard let outcome else { fatalError("Isolated cleanup did not finish within 10 seconds") }
+    precondition(!quitting.busy && !quitting.refreshing)
+    return outcome
+  }
+
+  // The saved profile still has both VPN bindings. Only the draft has removed them.
+  quitting.savedProfiles = savedExternal
+  quitting.profiles = [external]
+  quitting.selectedID = external.id
+  quitting.recoveryPending = true
+  precondition(quitting.dirty)
+  let operation = directory.appendingPathComponent("operation.json")
+  let pending = Data(#"{"systemWritePending":true,"token":"quit-pending"}"#.utf8)
+  try pending.write(to: operation, options: .withoutOverwriting)
+  let firstCleanupSucceeded = attemptCleanup()
+  precondition(!firstCleanupSucceeded && quitting.recoveryPending, "Pending authorization must block cleanup")
+  precondition(quitting.status == L("操作未完成") && quitting.error?.contains("恢复工具") == true)
+  precondition(quitting.dirty && quitting.profiles == [external] && quitting.selectedID == external.id)
+  precondition(quitting.savedProfiles == savedExternal)
+  let persisted = try quitting.invoke("profiles")
+  precondition(persisted.profiles == savedExternal)
+  let tool = RecoveryModel()
+  refreshRecovery(tool)
+  precondition(tool.authorizationToken == "quit-pending")
+  let retainedSession = try Data(contentsOf: file)
+  let retainedOperation = try Data(contentsOf: operation)
+  precondition(retainedSession == originalSession && retainedOperation == pending)
+
+  // Remove only the simulated blocker and retry on the same model.
+  try FileManager.default.removeItem(at: operation)
+  let retrySucceeded = attemptCleanup()
+  precondition(retrySucceeded && quitting.error == nil && !quitting.recoveryPending, "Isolated cleanup failed")
   let cleaned = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
-  precondition(outcome != nil, "Isolated cleanup did not finish within 10 seconds")
-  precondition(outcome == true && !quitting.busy && !quitting.refreshing, "Isolated cleanup failed")
   precondition(cleaned["status"] as? String == "restored" && cleaned["cleanupRequestedAt"] != nil)
   let count = FileManager.default.enumerator(atPath: assets.path)!.allObjects.compactMap { $0 as? String }.filter { $0.hasSuffix(".png") }.count
   precondition(count >= 112)
-  print("PASS preview cancellation and Escape, isolated quit cleanup, drafts, VPN bindings, approval lifecycle, validation, save/reload and \(count) native UI snapshots in four languages")
+  print("PASS preview cancellation and Escape, blocked quit with unsaved edits, isolated cleanup retry, VPN bindings, approval lifecycle, validation, save/reload and \(count) native UI snapshots in four languages")
 }
