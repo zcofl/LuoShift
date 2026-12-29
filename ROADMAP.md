@@ -49,7 +49,7 @@ Pick one small task above, or help review one of the outcomes below. 按兴趣�
 | Quit interrupted · 退出清理中断 | [#17](https://github.com/zcofl/LuoShift/pull/17) Retry removes the remaining route. 重试清理剩余路由。 | Interruption after a real change and recovery with the standalone app · 实际修改后中断与独立工具恢复 |
 | Quit before an authorization reply · 退出清理时授权结果未知 | A [test process](tests/macos/test_session_recovery.py) exits while waiting for a simulated reply. Recovery blocks another cleanup until confirmation. The watchdog does not retry afterward. 测试进程在等待模拟授权结果时退出。确认前不能重复清理，确认后后台也不会自动重试。 | Installed app and system dialog · 安装版与系统授权弹窗 |
 | Authorization declined · 取消或拒绝授权 | [#22](https://github.com/zcofl/LuoShift/pull/22) Saved edits and the recovery snapshot survive. 保留已保存的编辑与恢复快照。 | System dialog and unsaved edits · 真实弹窗与未保存的编辑 |
-| Unverified change · 上次修改待核验 | The [Recovery window test](tests/macos/WorkspaceSmoke.swift) checks the warning in four languages. Once the pending record clears, refreshing restores the usual instructions. 四种语言都提示先处理上次授权。待核验记录清除后，刷新即显示恢复选项说明。 | Real authorization prompt on an installed Mac build · 安装后实际授权弹窗 |
+| Unverified change · 上次修改待核验 | In the [Mac UI test](tests/macos/WorkspaceSmoke.swift), blocked cleanup leaves the VPN draft and saved profile intact. Recovery still sees the pending request. After it clears, refreshing restores the instructions in all four languages. 退出清理受阻时，未保存的 VPN 编辑仍在，已保存的场景不变。恢复工具仍能读到待核验记录。处理后刷新，四种语言的提示都会更新。 | Real authorization prompt on an installed Mac build · 安装后实际授权弹窗 |
 | Manual recovery requested · 用户发起恢复 | [#24](https://github.com/zcofl/LuoShift/pull/24) The watchdog yields to a manual request. [#27](https://github.com/zcofl/LuoShift/pull/27) A second Python process cannot take the request lock or repeat the recovery. 后台让出操作权，另一进程无法取得请求锁或重复恢复。 | Installed recovery tool and watchdog running together · 安装后独立工具与后台进程同时运行 |
 | DNS cleanup failed · DNS 清理失败 | [#25](https://github.com/zcofl/LuoShift/pull/25) The recovery command reopens the journal. A failed retry blocks resume. A successful retry still waits for explicit resume. 恢复命令能重新读取记录。重试失败时无法恢复管理，成功后仍需手动恢复管理。 | Standalone app launch and prompts · 独立工具启动与系统弹窗 |
 
@@ -58,6 +58,8 @@ Run the [quit tests](tests/macos/test_session_recovery.py) from the repository r
 ```sh
 PYTHONPATH=platforms/macos:tests/macos python3 -B -m unittest -v -k test_quit_ test_session_recovery
 ```
+
+For the draft and Recovery window checks, [build the Mac app](packaging/macos/BUILD.md) first, then run `zsh tests/macos/test-ui.sh` from the repository root. 验证未保存的编辑和恢复窗口时，先构建 Mac 应用，再从项目根目录运行界面测试。
 
 #### What to report from a Mac · 真机反馈
 
