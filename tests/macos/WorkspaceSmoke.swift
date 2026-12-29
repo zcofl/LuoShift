@@ -355,6 +355,7 @@ func verifyAndRender() throws {
   precondition(external.issue == nil)
   func refreshRecovery(_ tool: RecoveryModel) {
     tool.loadStatus()
+    precondition(tool.busy && !tool.canStartRecovery)
     let limit = Date().addingTimeInterval(10)
     while tool.busy && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     precondition(!tool.busy && tool.error == nil, "Could not read isolated recovery status")
@@ -475,15 +476,35 @@ func verifyAndRender() throws {
     let operation = directory.appendingPathComponent("operation.json")
     let pending = Data(#"{"systemWritePending":true,"token":"test-pending"}"#.utf8)
     try pending.write(to: operation, options: .withoutOverwriting)
+    tool.canRetry = true
     refreshRecovery(tool)
     precondition(tool.authorizationToken == "test-pending")
     precondition(tool.message == L("上次网络修改的结果还没确认。请取消之前的授权请求，或等操作结束后再核验。"))
+    for action in RecoveryAction.allCases {
+      tool.action = action
+      precondition(!tool.canStartRecovery, "Pending authorization must block every recovery mode")
+    }
+    tool.action = .original
     try snapshot(RecoveryView(model: tool).background(Color(nsColor: .windowBackgroundColor)), path + "/recovery-pending", 680, 520)
     let retained = try Data(contentsOf: operation)
     precondition(retained == pending)
+    tool.applyAcknowledgement(["acknowledged": false, "needsAuthorizationConfirmation": true,
+                               "pendingOperationToken": "test-pending"])
+    precondition(!tool.canStartRecovery && tool.error != nil && tool.authorizationToken == "test-pending")
     try FileManager.default.removeItem(at: operation)
+    if language == .simplified {
+      tool.applyAcknowledgement(["acknowledged": true, "needsAuthorizationConfirmation": false])
+      precondition(tool.canStartRecovery && tool.error == nil && tool.authorizationToken == nil)
+      // A missing token must not turn a pending record into permission to retry.
+      try Data(#"{"systemWritePending":true}"#.utf8).write(to: operation, options: .withoutOverwriting)
+      refreshRecovery(tool)
+      precondition(!tool.canStartRecovery && tool.authorizationToken == nil)
+      try FileManager.default.removeItem(at: operation)
+    }
     refreshRecovery(tool)
-    precondition(tool.authorizationToken == nil && tool.message == L("请选择恢复方式，确认后执行。"))
+    precondition(tool.canStartRecovery && tool.authorizationToken == nil && tool.message == L("请选择恢复方式，确认后执行。"))
+    precondition(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("recovery-request.json").path))
+    tool.canRetry = false
     tool.checks = [RecoveryCheck(name: L("网络恢复"), status: "not-tested", detail: "")]
     try snapshot(RecoveryView(model: tool).background(Color(nsColor: .windowBackgroundColor)), path + "/recovery", 680, 520)
     let example = Model()
