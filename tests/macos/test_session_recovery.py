@@ -9,10 +9,13 @@ from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 
+import network_dns
 import network_scenes as engine
 import session_recovery as recovery
+from test_network_dns import FakeEngine as FakeDNSEngine
 from test_network_scenes import state_fixture, COMPANY
 
 
@@ -158,6 +161,69 @@ class SessionRecoveryTests(unittest.TestCase):
             delete = ["/sbin/route", "-n", "delete", "-host"]
             self.assertEqual(batches, [[delete + [first], delete + [second]], [delete + [second]]])
             vpn.assert_not_called()
+
+    def test_quit_retry_preserves_replaced_dns_lease_until_conflict_clears(self):
+        owner = {"managerPID": 1234}
+        original = self.session(id=str(uuid.uuid4()), managerStart="test start", **owner)
+        guard = self.store.directory / "recovery" / original["id"] / "ready"
+        guard.parent.mkdir(parents=True)
+        guard.write_text("5678")
+        helper = self.store.directory / "LuoshuDNS"
+        helper.touch()
+        fake = FakeDNSEngine(self.store)
+        endpoint = {"host": "127.0.0.1", "port": 23453}
+
+        def quit_session():
+            return engine.dispatch("session-cleanup", owner, engine.Store(self.temporary.name))
+
+        with patch.object(network_dns, "HELPER", helper), patch.object(network_dns, "listener_ready"), \
+                patch.object(engine, "operation_process_identity", return_value={}), \
+                patch.object(engine, "run", side_effect=fake.run), patch.object(engine, "admin") as admin, \
+                patch.object(engine, "inspect", return_value=self.state) as inspect, \
+                patch.object(engine, "switch_vpn") as switch, \
+                patch.object(subprocess, "run", side_effect=AssertionError("unexpected command")):
+            network_dns.sync(fake, self.store, endpoint)
+            record = self.store.read(network_dns.JOURNAL)["leases"][0]
+            lease, ready = network_dns.lease_paths(self.store, record)
+            ready_data = ready.read_bytes()
+
+            # The lease is gone, but the helper could not confirm DNS removal.
+            fake.fail_status = True
+            with self.assertRaisesRegex(engine.SceneError, "无法核对临时 DNS"):
+                quit_session()
+            self.assertFalse(lease.exists())
+            self.assertEqual(self.store.read(recovery.SESSION_FILE)["status"], "failed")
+            pending = self.store.read(network_dns.JOURNAL)
+            self.assertEqual(pending["status"], "pending")
+            self.assertEqual(pending["leases"], [record])
+
+            # Another writer reuses the path with a different endpoint before retry.
+            fake.fail_status = False
+            replacement = json.dumps({**record, "endpoint": {**endpoint, "port": 23454}}).encode()
+            lease.write_bytes(replacement)
+            with self.assertRaisesRegex(engine.SceneError, "租约已被人工或其他程序修改"):
+                quit_session()
+            self.assertEqual(lease.read_bytes(), replacement)
+            self.assertEqual(ready.read_bytes(), ready_data)
+            self.assertEqual(self.store.read(network_dns.JOURNAL), pending)
+            failed = self.store.read(recovery.SESSION_FILE)
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["networkBefore"], original["networkBefore"])
+            inspect.assert_not_called()
+            admin.assert_not_called()
+
+            lease.unlink()  # The other writer removes its own file.
+            quit_session()
+            self.assertFalse(ready.exists())
+            self.assertFalse(fake.keys)
+            complete = self.store.read(network_dns.JOURNAL)
+            self.assertEqual(complete["status"], "applied")
+            self.assertEqual(complete["leases"], [])
+            restored = self.store.read(recovery.SESSION_FILE)
+            self.assertEqual(restored["status"], "restored")
+            self.assertNotIn("error", restored)
+            self.assertFalse(any(call.args[0] for call in admin.call_args_list))
+            switch.assert_not_called()
 
     def test_quit_denied_authorization_keeps_edits_and_pending_cleanup(self):
         current = copy.deepcopy(self.state)
