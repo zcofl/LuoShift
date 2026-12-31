@@ -291,7 +291,7 @@ engine.ADMIN_BRIDGE = engine.AdminBridge("a" * 32, ExitBeforeReply(), sys.stdout
 engine.dispatch("session-cleanup", {"managerPID": session["managerPID"]}, store)
 """
         result = subprocess.run([sys.executable, "-IB", "-c", child, str(Path(engine.__file__).parent),
-                                 self.temporary.name], stdout=subprocess.PIPE, timeout=15)
+                                 self.temporary.name], stdout=subprocess.PIPE, start_new_session=True, timeout=15)
         self.assertEqual(result.returncode, 73)
         self.assertEqual(json.loads(result.stdout)["commands"],
                          [["/usr/sbin/networksetup", "-ordernetworkservices", "Wi-Fi", "USB LAN"]])
@@ -300,8 +300,11 @@ engine.dispatch("session-cleanup", {"managerPID": session["managerPID"]}, store)
         operation = store.read("operation.json")
         self.assertTrue(operation["systemWritePending"])
         self.assertEqual(operation["operation"], "session-cleanup")
+        self.assertTrue(operation["isolatedGroup"])
+        self.assertEqual(operation["processGroup"], operation["pid"])
         with patch.object(engine, "operation_process_identity", return_value={}), \
                 patch.object(engine.os, "kill", side_effect=ProcessLookupError), \
+                patch.object(engine.os, "killpg") as group_probe, \
                 patch("network_dns.sync") as dns, patch.object(engine, "admin") as admin:
             pending = engine.dispatch("recovery-status", {}, store)
             self.assertTrue(pending["needsAuthorizationConfirmation"])
@@ -313,8 +316,26 @@ engine.dispatch("session-cleanup", {"managerPID": session["managerPID"]}, store)
             self.assertEqual(store.read("operation.json"), operation)
 
             confirm = {"confirmed": True, "pendingOperationToken": pending["pendingOperationToken"]}
+            # The writer exited, but a helper in its group could still be applying the change.
+            group_probe.assert_not_called()
+            for state, error in (("still running", None), ("permission denied", PermissionError)):
+                with self.subTest(group=state):
+                    group_probe.reset_mock()
+                    group_probe.side_effect = error
+                    reply = engine.dispatch("recovery-acknowledge", confirm, store)
+                    self.assertFalse(reply["acknowledged"])
+                    self.assertTrue(reply["needsAuthorizationConfirmation"])
+                    self.assertEqual(reply["pendingOperationToken"], operation["token"])
+                    self.assertEqual(store.read("operation.json"), operation)
+                    group_probe.assert_called_once_with(operation["pid"], 0)
+
+            group_probe.reset_mock()
+            group_probe.side_effect = ProcessLookupError
             self.assertTrue(engine.dispatch("recovery-acknowledge", confirm, store)["acknowledged"])
-            self.assertFalse(engine.dispatch("recovery-status", {}, store)["needsAuthorizationConfirmation"])
+            group_probe.assert_called_once_with(operation["pid"], 0)
+            status = engine.dispatch("recovery-status", {}, store)
+            self.assertFalse(status["needsAuthorizationConfirmation"])
+            self.assertFalse(status["maintenancePaused"])
             with patch.object(recovery, "abandoned", return_value=True), patch.object(recovery, "restore") as retry:
                 self.assertFalse(recovery.restore_abandoned(engine, store, original["id"]))
                 retry.assert_not_called()
