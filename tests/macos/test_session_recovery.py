@@ -257,6 +257,60 @@ class SessionRecoveryTests(unittest.TestCase):
                 self.assertEqual(self.store.read("profiles.json"), edits)
                 self.assertIsNone(self.store.read("operation.json"))
 
+    def test_quit_retry_rechecks_service_order_after_lost_reply(self):
+        owner = {"managerPID": 1234}
+        original = self.session(**owner)
+        changed = copy.deepcopy(self.state)
+        changed["services"].reverse()
+        reorder = [["/usr/sbin/networksetup", "-ordernetworkservices", "Wi-Fi", "USB LAN"]]
+        for applied in (True, False):
+            with self.subTest(applied=applied), patch("network_dns.sync") as dns, \
+                    patch.object(engine, "operation_process_identity", return_value={"start": "writer"}) as identity, \
+                    patch.object(engine, "inspect", return_value=changed) as inspect, \
+                    patch.object(engine, "switch_vpn") as vpn, \
+                    patch.object(subprocess, "run", side_effect=AssertionError("unexpected command")) as run:
+                store = engine.Store(Path(self.temporary.name) / str(applied))
+                store.write(recovery.SESSION_FILE, original)
+                requests = io.BytesIO()
+                bridge = engine.AdminBridge("a" * 32, io.BytesIO(), requests)
+                with patch.object(engine, "ADMIN_BRIDGE", bridge):
+                    with self.assertRaisesRegex(engine.SceneError, engine.AdminBridge.UNCERTAIN):
+                        engine.dispatch("session-cleanup", owner, store)
+                self.assertEqual(json.loads(requests.getvalue())["commands"], reorder)
+                failed = store.read(recovery.SESSION_FILE)
+                self.assertEqual(failed["status"], "failed")
+                self.assertEqual(failed["networkBefore"], original["networkBefore"])
+
+                pending = engine.dispatch("recovery-status", {}, store)
+                self.assertTrue(pending["needsAuthorizationConfirmation"])
+                with self.assertRaisesRegex(engine.SceneError, "待核验"):
+                    engine.dispatch("session-cleanup", owner, store)
+                dns.assert_called_once()
+                confirm = {"confirmed": True, "pendingOperationToken": pending["pendingOperationToken"]}
+                identity.return_value = {}
+                with patch.object(engine.os, "kill", side_effect=ProcessLookupError), \
+                        patch.object(engine.os, "killpg", side_effect=ProcessLookupError):
+                    self.assertTrue(engine.dispatch("recovery-acknowledge", confirm, store)["acknowledged"])
+                self.assertEqual(store.read(recovery.SESSION_FILE), failed)
+
+                # The first request may have succeeded despite the missing reply.
+                inspect.reset_mock()
+                inspect.side_effect = [self.state if applied else changed, self.state]
+                reply = json.dumps({"admin": "b" * 32 + ".1", "status": "applied"}) + "\n"
+                retry = io.BytesIO()
+                bridge = engine.AdminBridge("b" * 32, io.BytesIO(reply.encode()), retry)
+                with patch.object(engine, "ADMIN_BRIDGE", bridge):
+                    engine.dispatch("session-cleanup", owner, store)
+                self.assertEqual(inspect.call_count, 2)  # Read before planning and verify afterward.
+                batches = [json.loads(line)["commands"] for line in retry.getvalue().splitlines()]
+                self.assertEqual(batches, [] if applied else [reorder])
+                restored = store.read(recovery.SESSION_FILE)
+                self.assertEqual(restored["status"], "restored")
+                self.assertNotIn("error", restored)
+                self.assertIsNone(store.read("operation.json"))
+                vpn.assert_not_called()
+                run.assert_not_called()
+
     def test_quit_process_exits_before_authorization_reply(self):
         original = self.session(managerPID=1234, automaticRecoveryMayRetry=True)
         edits = [{"name": "Edited office profile"}]
