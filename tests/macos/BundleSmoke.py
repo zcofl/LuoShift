@@ -127,6 +127,51 @@ def verify(bundle):
     print("PASS", bundle.relative_to(root), len(libs), "universal binaries, 4 locales, isolated save/reload, recovery status, signatures")
 
 
+def verify_pending_handoff(directory, watchdog):
+    source = main / "Contents/Resources"
+    standalone = helper / "Contents/Resources"
+    embedded = nested / "Contents/Resources"
+    defaults = call(source, "profiles", directory)
+    profiles = defaults["profiles"]
+    profiles[0]["name"] = "Edited office profile"
+    call(source, "save", directory, {"profiles": profiles, "profilesRevision": defaults["profilesRevision"]})
+    saved = (directory / "profiles.json").read_bytes()
+
+    # Leave a real journal from a short-lived process without submitting a system command.
+    execute([source / "Runtime/bin/python3.13", "-IB", "-c", """
+import sys
+sys.path.insert(0, sys.argv[1])
+import network_scenes as engine
+with engine.Store(sys.argv[2]).locked("session-cleanup"):
+    engine.mark_operation(systemWritePending=True)
+""", source, directory], env={"HOME": str(directory), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"})
+    journal = directory / "operation.json"
+    pending = journal.read_bytes()
+    operation = json.loads(pending)
+    assert operation["start"], "Could not identify the test writer. Check access to /bin/ps."
+    token = operation["token"]
+    assert token and operation["systemWritePending"]
+    for resources in (embedded, standalone, watchdog):
+        status = call(resources, "recovery-status", directory)
+        assert status["needsAuthorizationConfirmation"] and status["pendingOperationToken"] == token
+        assert not status["maintenancePaused"]
+
+    stale = {"confirmed": True, "pendingOperationToken": str(uuid.uuid4())}
+    rejected = call(embedded, "recovery-acknowledge", directory, stale)
+    assert not rejected["acknowledged"] and rejected["needsAuthorizationConfirmation"]
+    assert journal.read_bytes() == pending
+
+    confirm = {"confirmed": True, "pendingOperationToken": token}
+    accepted = call(standalone, "recovery-acknowledge", directory, confirm)
+    assert accepted["acknowledged"] and not accepted["needsAuthorizationConfirmation"], accepted.get("message")
+    for resources in (source, embedded, watchdog):
+        status = call(resources, "recovery-status", directory)
+        assert not status["needsAuthorizationConfirmation"] and status["pendingOperationToken"] is None
+        assert not status["maintenancePaused"]
+    assert (directory / "profiles.json").read_bytes() == saved
+    print("PASS pending authorization handoff across main, embedded, standalone and watchdog engines")
+
+
 def verify_recovery_copy():
     """Redirect LaunchAgents to a temporary home. Never register or start a system job."""
     sys.path.insert(0, str(main / "Contents/Resources"))
@@ -159,6 +204,7 @@ def verify_recovery_copy():
         assert Path(host).is_file() and params == ["--data-dir", str(store.directory), "--session-id", identifier]
         assert store.directory in resources.parents and main not in resources.parents
         assert call(resources, "profiles", store.directory)["profilesMissing"]
+        verify_pending_handoff(store.directory, resources)
         env = {"HOME": temp, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", **job["EnvironmentVariables"]}
         # --help stops argparse before it can open a session or run the recovery loop.
         assert "--session-id" in execute([host, interpreter, script, "--help"], env=env).stdout
